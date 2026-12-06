@@ -59,10 +59,10 @@ together with the new turn. The baseline uses the faster one.
 
 ### Model
 
-Jiaxuan is considering a Qwen 14B (Dec 6 2026; which one is to confirm). Estimate for Qwen3-14B in bf16, **not
-measured on the A100**: weights about 27.5 GiB (14.8 billion parameters × 2 bytes), runtime about 2 GiB, so
-about 10 GiB of a 40 GB card is left for KV. KV per token is 0.156 MiB (2 × 40 layers × 8 KV heads × 128 × 2
-bytes), so about 65 thousand tokens.
+Qwen3-14B (Jiaxuan, Dec 6 2026). Estimate in bf16, **not measured on the A100**: weights about 27.5 GiB
+(14.8 billion parameters × 2 bytes), runtime about 2 GiB, so about 10 GiB of a 40 GB card is left for KV. KV
+per token is 0.156 MiB (2 × 40 layers × 8 KV heads × 128 × 2 bytes), so about 65 thousand tokens. The model's
+context is 40,960 tokens (`max_position_embeddings`), which is 6.25 GiB of KV for one request.
 
 What this means for the constructed load: the baseline's advantage is the prefix cache in GPU memory. With
 about 10 GiB, the length of the earlier turns and the number of sessions must be chosen so that a part of the
@@ -111,10 +111,24 @@ router forwards a request to prefill, it also sends decode a request holding onl
   from step 0.
 - **Length** (Jiaxuan, Dec 6 2026): keep a trace short, start with 8 minutes. The aim is to finish the
   validation, not to run long traces.
-- **Public production trace**, after the constructed load is done. Candidates named by Jiaxuan: BurstGPT (a
-  part of it) and "agentx" (full name or link to come from Jiaxuan). To check before use: whether the trace
-  has session identifiers and token counts per turn. If it has none, sessions have to be constructed and the
-  report says so.
+- **Public production trace**, after the constructed load is done. Candidates named by Jiaxuan: AgentX and
+  BurstGPT (a part of it). What a web search on Dec 6 2026 said about them; none of it was checked against the
+  data itself, so check before use:
+  - **AgentX** (SemiAnalysis InferenceX; replayed with NVIDIA's AIPerf). Traces of Claude Code sessions with
+    the text removed: per request the token counts, which KV blocks are reused, timestamps, subagents. So it
+    has real sessions and real reuse of earlier turns, which is what this validation needs. Its requests are
+    far larger than this setup holds: reported median 142 thousand input tokens and 444 output tokens per
+    request, against a 40,960-token context and about 65 thousand tokens of KV room here. It can only be used
+    scaled down or cut, and the report then says how.
+    Sources: https://inferencex.semianalysis.com/agentx ,
+    https://docs.nvidia.com/aiperf/benchmark-modes/semi-analysis-agent-x-how-the-benchmark-works-faq ,
+    https://vllm.ai/blog/2026-09-08-vllm-agentx (vLLM's own tuning for this benchmark; relevant to what an
+    optimised baseline is).
+  - **BurstGPT**. AIPerf's documentation describes one row per independent request (timestamp, model, request
+    tokens, response tokens, log type) and no session identifier. If the original data has none either, it
+    gives arrival times and lengths only; sessions have to be constructed and the report says so.
+    Source: https://docs.nvidia.com/aiperf/tutorials/datasets-inputs/profile-with-burst-gpt-traces ;
+    original data: https://github.com/HPMLL/BurstGPT
 
 ## Decision log
 
