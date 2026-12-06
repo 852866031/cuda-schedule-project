@@ -32,13 +32,42 @@ Scope:
 - B was proposed by Claude and confirmed by Jiaxuan on Dec 6 2026. It differs from C in one thing only (when
   the load starts), so it says whether the early load is what makes C work.
 
-One setting follows from the arm, not from the machine. kvcached keeps the KV of finished requests in GPU
-memory as a prefix cache, up to `KVCACHED_MAX_CACHED_TOKENS` tokens (default 16,000; `0` frees it when the
-request ends; `-1` no cap, the cache fills whatever the limit allows). A baseline that runs under kvcached
-needs `-1`, otherwise its prefix cache is capped at 16,000 tokens and it is not "most of the card". What B and
-C should use is to set.
+### The baseline (agreed Dec 6 2026): no early load, but optimised
 
-To set: whether the baseline is stock vLLM or vLLM under kvcached with a fixed high limit; the model.
+Arm A is "B with more GPU memory": the same loading path and the same moment of loading, only the memory
+differs. So A → B changes the memory only, and B → C changes the moment of loading only.
+
+1. Default mode (CUDA graphs); most of the card as a fixed KV pool.
+2. Prefix cache on: the earlier turns of recently used sessions stay in GPU memory, and a hit needs no load.
+3. Host-RAM tier on: earlier turns that were pushed out of GPU memory are loaded from host RAM, not
+   recomputed. The load starts when the request reaches the decode engine.
+4. The new turn's KV comes from the prefill engine by the fastest path available.
+5. Known slow spots are fixed first if the installed version still has them. One seen in an earlier study on
+   another machine and an older vLLM: the save of KV to host RAM was synchronous in front of the first token.
+
+A runs under kvcached with a fixed high limit, so that A and B differ in the memory only. For each load, one
+more run with stock vLLM (no kvcached) checks that kvcached itself costs nothing on this machine and model.
+
+kvcached keeps the KV of finished requests in GPU memory as a prefix cache, up to
+`KVCACHED_MAX_CACHED_TOKENS` tokens (default 16,000; `0` frees it when the request ends; `-1` no cap, the
+cache fills whatever the limit allows). A needs `-1`, otherwise its prefix cache is capped at 16,000 tokens and
+it is not "most of the card". What B and C should use is to set.
+
+To be settled by step 0, because it decides what the optimised baseline is: without an early load, which
+source of the earlier turns is faster — decode's own host RAM, or the prefill engine sending them over NVLink
+together with the new turn. The baseline uses the faster one.
+
+### Model
+
+Jiaxuan is considering a Qwen 14B (Dec 6 2026; which one is to confirm). Estimate for Qwen3-14B in bf16, **not
+measured on the A100**: weights about 27.5 GiB (14.8 billion parameters × 2 bytes), runtime about 2 GiB, so
+about 10 GiB of a 40 GB card is left for KV. KV per token is 0.156 MiB (2 × 40 layers × 8 KV heads × 128 × 2
+bytes), so about 65 thousand tokens.
+
+What this means for the constructed load: the baseline's advantage is the prefix cache in GPU memory. With
+about 10 GiB, the length of the earlier turns and the number of sessions must be chosen so that a part of the
+baseline's requests does hit that cache; otherwise A and B behave the same and the comparison shows nothing.
+Report the baseline's hit rate.
 
 ## What is measured
 
