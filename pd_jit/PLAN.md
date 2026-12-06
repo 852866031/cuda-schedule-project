@@ -29,7 +29,7 @@ Scope:
 | C | just enough | when the request reaches the prefill engine |
 
 - A and C are the comparison Jiaxuan asked for.
-- B was proposed by Claude and is **not yet confirmed by Jiaxuan**. It differs from C in one thing only (when
+- B was proposed by Claude and confirmed by Jiaxuan on Dec 6 2026. It differs from C in one thing only (when
   the load starts), so it says whether the early load is what makes C work.
 
 One setting follows from the arm, not from the machine. kvcached keeps the KV of finished requests in GPU
@@ -80,6 +80,8 @@ router forwards a request to prefill, it also sends decode a request holding onl
 - **Constructed**, first. Requirements: sessions of several turns (earlier turns + a new turn), arrival rate
   changing in phases from well below to at the rate where decode starts to queue, fixed seed. Values to set
   from step 0.
+- **Length** (Jiaxuan, Dec 6 2026): keep a trace short, start with 8 minutes. The aim is to finish the
+  validation, not to run long traces.
 - **Public production trace**, after the constructed load is done. Candidates named by Jiaxuan: BurstGPT (a
   part of it) and "agentx" (full name or link to come from Jiaxuan). To check before use: whether the trace
   has session identifiers and token counts per turn. If it has none, sessions have to be constructed and the
