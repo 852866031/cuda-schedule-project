@@ -111,24 +111,24 @@ router forwards a request to prefill, it also sends decode a request holding onl
   from step 0.
 - **Length** (Jiaxuan, Dec 6 2026): keep a trace short, start with 8 minutes. The aim is to finish the
   validation, not to run long traces.
-- **Public production trace**, after the constructed load is done. Candidates named by Jiaxuan: AgentX and
-  BurstGPT (a part of it). What a web search on Dec 6 2026 said about them; none of it was checked against the
-  data itself, so check before use:
-  - **AgentX** (SemiAnalysis InferenceX; replayed with NVIDIA's AIPerf). Traces of Claude Code sessions with
-    the text removed: per request the token counts, which KV blocks are reused, timestamps, subagents. So it
-    has real sessions and real reuse of earlier turns, which is what this validation needs. Its requests are
-    far larger than this setup holds: reported median 142 thousand input tokens and 444 output tokens per
-    request, against a 40,960-token context and about 65 thousand tokens of KV room here. It can only be used
-    scaled down or cut, and the report then says how.
-    Sources: https://inferencex.semianalysis.com/agentx ,
+- **Public production trace: AgentX, scaled down** (Jiaxuan, Dec 6 2026), after the constructed load is done.
+  BurstGPT is not used (it was considered and dropped the same day; AIPerf's documentation describes it as
+  one row per independent request with no session identifier).
+  - What AgentX is, from a web search on Dec 6 2026, not checked against the data itself: a benchmark by
+    SemiAnalysis (InferenceX), replayed with NVIDIA's AIPerf. Traces of Claude Code sessions with the text
+    removed: per request the token counts, which KV blocks are reused, timestamps, subagents. So it has real
+    sessions and real reuse of earlier turns, which is what this validation needs.
+  - Why it has to be scaled: reported median 142 thousand input tokens and 444 output tokens per request,
+    against a 40,960-token context and about 65 thousand tokens of KV room here.
+  - How: lower the prompt sizes and the sizes of the reused (cached) parts in proportion, so that the share of
+    a request that is earlier turns stays what it is in the trace. To set on the machine: the factor (from the
+    largest request that must fit), whether output lengths and the times between requests are scaled too, and
+    whether AIPerf can replay a scaled trace or the trace has to be rewritten first. The report says what was
+    scaled and by how much.
+  - Sources: https://inferencex.semianalysis.com/agentx ,
     https://docs.nvidia.com/aiperf/benchmark-modes/semi-analysis-agent-x-how-the-benchmark-works-faq ,
     https://vllm.ai/blog/2026-09-08-vllm-agentx (vLLM's own tuning for this benchmark; relevant to what an
     optimised baseline is).
-  - **BurstGPT**. AIPerf's documentation describes one row per independent request (timestamp, model, request
-    tokens, response tokens, log type) and no session identifier. If the original data has none either, it
-    gives arrival times and lengths only; sessions have to be constructed and the report says so.
-    Source: https://docs.nvidia.com/aiperf/tutorials/datasets-inputs/profile-with-burst-gpt-traces ;
-    original data: https://github.com/HPMLL/BurstGPT
 
 ## Decision log
 
