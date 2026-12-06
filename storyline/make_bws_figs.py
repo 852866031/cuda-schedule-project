@@ -310,29 +310,29 @@ merge_figure("bwr_fuse_block.png", "Change ②, on the output layer: torch.compi
 # kept by one pause after each step. Against decode alone of the same night (five runs pooled). TPOT with the queue wait in it.
 def changes_result(out_name="bwr_result.png"):
     rates = [0.5, 1]; rd = "results_n21"; base = ["adjust_notenant", "adjust_notenant_b", "adjust_notenant_c", "adjust_notenant_d", "adjust_notenant_e"]
-    ARMS = [(["c1_fix", "c1_fix_r2"], "usual tenant (budget 50 GB/s)", "#E69F00"), (["v_step", "v_step_r2"], "+ change ① (30.7 GB/s)", "#56B4E9"),
-            (["cvfm_step_r2", "cvfm_step_r3", "cvfm_step_r4"], "+ changes ① and ② (19.2 GB/s)", "#0072B2")]
+    ARMS = [(["c1_fix", "c1_fix_r2"], "usual tenant (budget 50 GB/s)", "#E69F00"),          # the tenant with change 1 only (v_step, 30.7 GB/s) is left out of the figure; its numbers are in the storyline's table
+            (["cvfm_step_r2", "cvfm_step_r3", "cvfm_step_r4"], "tenant with changes ① and ② (budget 19.2 GB/s)", "#0072B2")]
     bm, b90 = by_rate(rd, base, "mean", rates), by_rate(rd, base, 90, rates)
     fig, ax = plt.subplots(1, 2, figsize=(12.0, 5.0), gridspec_kw=dict(width_ratios=[1.9, 1])); fig.subplots_adjust(top=0.76, bottom=0.22, left=0.065, right=0.985, wspace=0.18)
-    fig.suptitle("The same training progress for all tenants: the budget each one needs, next to decode on vLLM", x=0.02, ha="left", fontsize=13, fontweight="bold")
+    fig.suptitle("The same training progress for both tenants: the budget each one needs, next to decode on vLLM", x=0.02, ha="left", fontsize=13, fontweight="bold")
     fig.text(0.02, 0.905, "tenant on 32 SMs; each tenant gets the budget that about 3,600 tokens/s needs, with one pause after each step; decode TPOT includes the queue wait\n"
              "and is compared with decode alone (no tenant) on the same night; Nov 21, two to three runs each", ha="left", va="center", fontsize=9, color=MUTE, linespacing=1.4)
-    w = 0.125; gap = 0.01; n = len(ARMS)
+    w = 0.19; gap = 0.015; n = len(ARMS)
     for k, (arms, name, col) in enumerate(ARMS):
         m, p = by_rate(rd, arms, "mean", rates), by_rate(rd, arms, 90, rates)
         ten = [float(np.mean([pd.read_csv(os.path.join(CA, rd, f"{a}_phases.csv")).query("rps == @r").ft_tok_s.mean() for a in arms])) / 1e3 for r in rates]
         avg = [(m[r] / bm[r] - 1) * 100 for r in rates]; p90 = [(p[r] / b90[r] - 1) * 100 for r in rates]
         print(f"{name:32s} avg " + " ".join(f"{v:+.1f}%" for v in avg) + "  p90 " + " ".join(f"{v:+.1f}%" for v in p90) + "  tenant " + " ".join(f"{v:.2f}k" for v in ten))
         for i in range(len(rates)):
-            xa = i + (k - (n - 1) / 2) * (2 * (w + gap) + 0.03) - (w + gap) / 2; xp = xa + w + gap
+            xa = i + (k - (n - 1) / 2) * (2 * (w + gap) + 0.04) - (w + gap) / 2; xp = xa + w + gap
             ax[0].bar(xa, avg[i], w, color=col, lw=0, zorder=2); ax[0].bar(xp, p90[i], w, color=col, lw=0, alpha=0.45, hatch="///", edgecolor=col, zorder=2)
-            for x, v in ((xa, avg[i]), (xp, p90[i])): ax[0].text(x, v + 0.12, f"{v:+.1f}", ha="center", va="bottom", fontsize=9, color=INK)
-            xt = i + (k - (n - 1) / 2) * 0.27; ax[1].bar(xt, ten[i], 0.25, color=col, lw=0, zorder=2); ax[1].text(xt, ten[i] + 0.06, f"{ten[i]:.2f}k", ha="center", va="bottom", fontsize=9, color=INK)
+            for x, v in ((xa, avg[i]), (xp, p90[i])): ax[0].text(x, v + 0.12, f"{v:+.1f} %", ha="center", va="bottom", fontsize=9, color=INK)
+            xt = i + (k - (n - 1) / 2) * 0.39; ax[1].bar(xt, ten[i], 0.36, color=col, lw=0, zorder=2); ax[1].text(xt, ten[i] + 0.06, f"{ten[i]:.2f}k", ha="center", va="bottom", fontsize=9.5, color=INK)
     for a, name, ymax, yl in zip(ax, ("Decode TPOT: average and p90", "Tenant progress"), (10, 4.8), ("slowdown against decode alone (%)", "thousand tokens/s")):
         a.set_title(name, loc="left", fontsize=11, fontweight="bold"); a.set_xticks(range(len(rates))); a.set_xticklabels([f"{r:g} req/s" for r in rates], fontsize=10); a.set_ylim(0, ymax); a.set_ylabel(yl, fontsize=9.5)
         a.set_xlim(-0.5, len(rates) - 0.5); a.grid(True, axis="y", alpha=0.25); a.set_axisbelow(True); a.spines[["top", "right"]].set_visible(False)
     fig.legend(handles=[Patch(color=c, label=nm) for _, nm, c in ARMS] + [Patch(facecolor="#5f6368", label="average"), Patch(facecolor="#5f6368", alpha=0.45, hatch="///", edgecolor="#5f6368", label="p90")],
-               loc="lower center", ncol=5, frameon=False, fontsize=10, bbox_to_anchor=(0.5, 0.01), columnspacing=1.8)
+               loc="lower center", ncol=4, frameon=False, fontsize=10, bbox_to_anchor=(0.5, 0.01), columnspacing=2.0)
     out = os.path.join(H, "figures", out_name); fig.savefig(out, dpi=140); plt.close(fig); print(out)
 changes_result()
 

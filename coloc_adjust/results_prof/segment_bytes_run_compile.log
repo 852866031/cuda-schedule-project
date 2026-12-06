@@ -1,0 +1,24 @@
+{'variant': 'compile', 'sms': 32, 'steps': 162, 'segments': 6, 'step_ms': '286.5', 'tok_s': '14294', 'step_gb': '34.38', 'read_gb': '20.36', 'write_gb': '14.01', 'mb_per_token': '8.39', 'gb_per_s': '120', 'blocks_fwd_gb': '0.00', 'blocks_bwd_gb': '0.00', 'head_gb': '0.00', 'largest_segment': 'mb_end', 'largest_gb': '8.582', 'largest_ms': '72.63', 'largest_gb_per_s': '118', 'seg_sd_median_pct': '0.2', 'loss': '12.2309'}
+{'variant': 'compile_split', 'sms': 32, 'steps': 153, 'segments': 34, 'step_ms': '301.3', 'tok_s': '13593', 'step_gb': '51.68', 'read_gb': '28.85', 'write_gb': '22.83', 'mb_per_token': '12.62', 'gb_per_s': '172', 'blocks_fwd_gb': '0.00', 'blocks_bwd_gb': '0.00', 'head_gb': '43.94', 'largest_segment': 'head:linear_bwd', 'largest_gb': '4.562', 'largest_ms': '36.46', 'largest_gb_per_s': '125', 'seg_sd_median_pct': '2.2', 'loss': '12.2316'}
+{'variant': 'compile_vocab4096', 'sms': 32, 'steps': 129, 'segments': 314, 'step_ms': '354.5', 'tok_s': '11553', 'step_gb': '28.58', 'read_gb': '12.69', 'write_gb': '15.88', 'mb_per_token': '6.98', 'gb_per_s': '81', 'blocks_fwd_gb': '0.00', 'blocks_bwd_gb': '0.00', 'head_gb': '20.77', 'largest_segment': 'head:surrogate', 'largest_gb': '2.934', 'largest_ms': '30.90', 'largest_gb_per_s': '95', 'seg_sd_median_pct': '6.7', 'loss': '12.2314'}
+{'variant': 'compile_vocab2048', 'sms': 32, 'steps': 121, 'segments': 610, 'step_ms': '373.9', 'tok_s': '10957', 'step_gb': '24.16', 'read_gb': '12.40', 'write_gb': '11.76', 'mb_per_token': '5.90', 'gb_per_s': '65', 'blocks_fwd_gb': '0.00', 'blocks_bwd_gb': '0.00', 'head_gb': '16.34', 'largest_segment': 'head:surrogate', 'largest_gb': '2.939', 'largest_ms': '30.94', 'largest_gb_per_s': '95', 'seg_sd_median_pct': '0.7', 'loss': '12.2317'}
+# Bytes per segment of a tenant step (2026-11-21)
+
+Tenant alone, green context of 32 SMs, Nsight Systems GPU metrics at 10000 Hz; 1 % = 17.63 GB/s read, 17.63 GB/s write.
+In 'blocks' the last block's forward segment also holds whatever follows it without a checkpoint (with the model's own loss: the whole output layer and loss).
+
+| variant | step ms | tokens/s | GB per step | MB per token | blocks forward GB | blocks backward GB | head segments GB | largest segment | its GB | its ms | its GB/s | loss at step 20 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| base | 356.0 | 11511 | 57.17 | 13.95 | 41.89 | 15.13 | 0.00 | blk23:fwd | 7.969 | 19.27 | 413 | 12.2168 |
+| split | 358.5 | 11425 | 57.00 | 13.92 | 10.39 | 15.03 | 31.44 | head:logsoftmax_bwd | 2.037 | 1.44 | 1414 | 12.2165 |
+| vocab1024 | 471.5 | 8687 | 29.60 | 7.23 | 10.40 | 15.06 | 3.99 | blk3:bwd | 0.176 | 1.58 | 111 | 12.2154 |
+| vocab2048 | 429.8 | 9533 | 30.42 | 7.42 | 10.40 | 15.07 | 4.80 | blk3:bwd | 0.177 | 1.58 | 112 | 12.2165 |
+| vocab4096 | 410.7 | 9975 | 35.00 | 8.54 | 10.39 | 15.56 | 8.91 | blk6:bwd | 0.179 | 1.61 | 111 | 12.2164 |
+| vocab8192 | 402.2 | 10184 | 40.41 | 9.87 | 10.41 | 15.17 | 14.68 | blk8:bwd | 0.171 | 1.60 | 107 | 12.2165 |
+| vocab16384 | 397.9 | 10297 | 53.08 | 12.95 | 10.40 | 15.10 | 27.43 | head:pass2 | 0.420 | 1.85 | 227 | 12.2168 |
+| vocab32768 | 409.8 | 9996 | 71.44 | 17.44 | 10.41 | 15.08 | 45.80 | head:pass2 | 1.471 | 4.11 | 358 | 12.2168 |
+| compile | 286.5 | 14294 | 34.38 | 8.39 | 0.00 | 0.00 | 0.00 | mb_end | 8.582 | 72.63 | 118 | 12.2309 |
+| compile_split | 301.3 | 13593 | 51.68 | 12.62 | 0.00 | 0.00 | 43.94 | head:linear_bwd | 4.562 | 36.46 | 125 | 12.2316 |
+| compile_vocab4096 | 354.5 | 11553 | 28.58 | 6.98 | 0.00 | 0.00 | 20.77 | head:surrogate | 2.934 | 30.90 | 95 | 12.2314 |
+| compile_vocab2048 | 373.9 | 10957 | 24.16 | 5.90 | 0.00 | 0.00 | 16.34 | head:surrogate | 2.939 | 30.94 | 95 | 12.2317 |
+

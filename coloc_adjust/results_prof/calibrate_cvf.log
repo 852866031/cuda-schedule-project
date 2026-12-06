@@ -1,0 +1,7 @@
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]Loading weights: 100%|██████████| 290/290 [00:00<00:00, 21156.82it/s]
+ft_worker: per-segment table /home/jiaxuan/Documents/Projects/kvcache-vram_size/coloc_adjust/results_prof/seg_cb_vocab4096f.csv: 505 checkpoints, 21.87 GB per step, largest piece 0.12 GB
+cfg 0 {'tier': 0, 'k': 1, 'act': False, 'off': 0, 'ckpt': False}: peak allocated 4.33 GiB, reserved 4.58 GiB -> need 5.01; step 254 ms, 16149 tok/s
+cfg 1 {'tier': 1, 'k': 2, 'act': False, 'off': 0, 'ckpt': False}: peak allocated 2.73 GiB, reserved 2.90 GiB -> need 3.25; step 281 ms, 14588 tok/s
+cfg 2 {'tier': 1, 'k': 4, 'act': False, 'off': 0, 'ckpt': False}: peak allocated 1.88 GiB, reserved 1.94 GiB -> need 2.32; step 318 ms, 12861 tok/s
+cfg 3 {'tier': 1, 'k': 8, 'act': False, 'off': 0, 'ckpt': False}: peak allocated 1.45 GiB, reserved 1.50 GiB -> need 1.84; step 377 ms, 10852 tok/s
+wrote /home/jiaxuan/Documents/Projects/kvcache-vram_size/coloc_adjust/results_prof/tiers_cb_vocab4096f.json

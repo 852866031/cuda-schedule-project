@@ -481,7 +481,7 @@ Left after the night of Nov 21/22 (see `reports/night_2026-11-22.md`, section 8)
 of the blocks), R4, the cautious SLO loop, a training on real data run to its end. No simulated-decode runs (Jiaxuan, Nov 22).
 
 Budget as an upper bound (Jiaxuan, Nov 22 evening: "what we want is not the average but an upper bound"; set aside for now)
-- [ ] U1 Strict mode of the byte ledger: a chunk ends at the last segment border before budget x window would be exceeded
+- [x] U1 (done Nov 23, `--pace-strict`, sliding window instead of chunk borders; reports/night_2026-11-23 section 4) Strict mode of the byte ledger: a chunk ends at the last segment border before budget x window would be exceeded
   (today: the first border after), and a late chunk is not made up for (today: up to one window). Tenant alone: no 12 ms
   window above the budget (today 1.4 x with the vocabulary-block tenant), and how much tenant work is lost. Then next to decode.
 - [ ] U2 Finer than one decode step: while it computes the tenant runs at its full speed, pauses cannot change that. Measure the
@@ -490,3 +490,6 @@ Budget as an upper bound (Jiaxuan, Nov 22 evening: "what we want is not the aver
   for 3,600 tok/s: 50 / 30.7 / 19.2 GB/s). Started Nov 22: the tenant with both changes at 50 GB/s, pause after the step and
   chunks of 12 ms, plus the engine alone (`results_b50/`). Missing: the vocabulary-block-only tenant at the same budget.
   Note: next to decode the changed tenants move about 45-50 GB/s at full speed (estimate from the logs), so 50 GB/s may not bind.
+- [ ] U4 (opened Nov 23) Decode stays about 1 % slower for 5–6 s after the tenant computes (reports/night_2026-11-23 section 3.5). Find the mechanism; candidates not yet separated: shared cache, something in MPS.
+- [ ] U5 (opened Nov 23) Let the step-time feedback loop (`controller2.py`) set the pause between whole steps of the tenant, not only the budget of a tenant paused in chunks; needed for targets below about 1.5 %.
+- [ ] U6 (opened Nov 23) Account the budget by the traffic the tenant adds next to decode (6.9–7.7 MB per token for the tenant with both changes; its table, measured alone, says 5.0).

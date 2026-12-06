@@ -22,10 +22,10 @@ not the goal.
   original build: [README.md](README.md), [SUMMARY.md](SUMMARY.md).
 - Machine: 2× RTX 5090 (sm_120, 170 SMs), driver 580, CUDA 12.8 at
   `/usr/local/cuda`, Nsight Systems 2024.6.
-- Python: conda env **`colocator`** at `/mnt/storage/conda/envs/colocator`
+- Python: conda env **`colocator`** at `/home/jiaxuan/miniconda3/envs/colocator`
   (torch 2.11 cu128). The user creates conda envs themselves — provide
   commands, don't run `conda create`. In scripts/tests use
-  `/mnt/storage/conda/envs/colocator/bin/python` directly.
+  `/home/jiaxuan/miniconda3/envs/colocator/bin/python` directly.
 
 ## Architecture (all under `colocator/`)
 

@@ -1,0 +1,33 @@
+{'variant': 'base', 'sms': 32, 'steps': 31, 'segments': 198, 'step_ms': '356.0', 'tok_s': '11511', 'step_gb': '57.17', 'read_gb': '30.61', 'write_gb': '26.56', 'mb_per_token': '13.95', 'gb_per_s': '161', 'blocks_fwd_gb': '41.89', 'blocks_bwd_gb': '15.13', 'head_gb': '0.00', 'largest_segment': 'blk23:fwd', 'largest_gb': '7.969', 'largest_ms': '19.27', 'largest_gb_per_s': '413', 'seg_sd_median_pct': '2.5', 'loss': '12.2168'}
+{'variant': 'split', 'sms': 32, 'steps': 31, 'segments': 226, 'step_ms': '358.5', 'tok_s': '11425', 'step_gb': '57.00', 'read_gb': '30.60', 'write_gb': '26.40', 'mb_per_token': '13.92', 'gb_per_s': '159', 'blocks_fwd_gb': '10.39', 'blocks_bwd_gb': '15.03', 'head_gb': '31.44', 'largest_segment': 'head:logsoftmax_bwd', 'largest_gb': '2.037', 'largest_ms': '1.44', 'largest_gb_per_s': '1414', 'seg_sd_median_pct': '3.0', 'loss': '12.2165'}
+{'variant': 'vocab1024', 'sms': 32, 'steps': 22, 'segments': 1394, 'step_ms': '471.5', 'tok_s': '8687', 'step_gb': '29.60', 'read_gb': '14.83', 'write_gb': '14.77', 'mb_per_token': '7.23', 'gb_per_s': '63', 'blocks_fwd_gb': '10.40', 'blocks_bwd_gb': '15.06', 'head_gb': '3.99', 'largest_segment': 'blk3:bwd', 'largest_gb': '0.176', 'largest_ms': '1.58', 'largest_gb_per_s': '111', 'seg_sd_median_pct': '3.0', 'loss': '12.2154'}
+{'variant': 'vocab2048', 'sms': 32, 'steps': 24, 'segments': 802, 'step_ms': '429.8', 'tok_s': '9533', 'step_gb': '30.42', 'read_gb': '14.72', 'write_gb': '15.70', 'mb_per_token': '7.42', 'gb_per_s': '71', 'blocks_fwd_gb': '10.40', 'blocks_bwd_gb': '15.07', 'head_gb': '4.80', 'largest_segment': 'blk3:bwd', 'largest_gb': '0.177', 'largest_ms': '1.58', 'largest_gb_per_s': '112', 'seg_sd_median_pct': '3.2', 'loss': '12.2165'}
+{'variant': 'vocab4096', 'sms': 32, 'steps': 26, 'segments': 506, 'step_ms': '410.7', 'tok_s': '9975', 'step_gb': '35.00', 'read_gb': '14.77', 'write_gb': '20.23', 'mb_per_token': '8.54', 'gb_per_s': '85', 'blocks_fwd_gb': '10.39', 'blocks_bwd_gb': '15.56', 'head_gb': '8.91', 'largest_segment': 'blk6:bwd', 'largest_gb': '0.179', 'largest_ms': '1.61', 'largest_gb_per_s': '111', 'seg_sd_median_pct': '6.1', 'loss': '12.2164'}
+{'variant': 'vocab8192', 'sms': 32, 'steps': 27, 'segments': 354, 'step_ms': '402.2', 'tok_s': '10184', 'step_gb': '40.41', 'read_gb': '15.15', 'write_gb': '25.26', 'mb_per_token': '9.87', 'gb_per_s': '100', 'blocks_fwd_gb': '10.41', 'blocks_bwd_gb': '15.17', 'head_gb': '14.68', 'largest_segment': 'blk8:bwd', 'largest_gb': '0.171', 'largest_ms': '1.60', 'largest_gb_per_s': '107', 'seg_sd_median_pct': '3.7', 'loss': '12.2165'}
+{'variant': 'vocab16384', 'sms': 32, 'steps': 27, 'segments': 282, 'step_ms': '397.9', 'tok_s': '10297', 'step_gb': '53.08', 'read_gb': '18.90', 'write_gb': '34.18', 'mb_per_token': '12.95', 'gb_per_s': '133', 'blocks_fwd_gb': '10.40', 'blocks_bwd_gb': '15.10', 'head_gb': '27.43', 'largest_segment': 'head:pass2', 'largest_gb': '0.420', 'largest_ms': '1.85', 'largest_gb_per_s': '227', 'seg_sd_median_pct': '2.0', 'loss': '12.2168'}
+{'variant': 'vocab32768', 'sms': 32, 'steps': 26, 'segments': 242, 'step_ms': '409.8', 'tok_s': '9996', 'step_gb': '71.44', 'read_gb': '36.20', 'write_gb': '35.25', 'mb_per_token': '17.44', 'gb_per_s': '174', 'blocks_fwd_gb': '10.41', 'blocks_bwd_gb': '15.08', 'head_gb': '45.80', 'largest_segment': 'head:pass2', 'largest_gb': '1.471', 'largest_ms': '4.11', 'largest_gb_per_s': '358', 'seg_sd_median_pct': '2.2', 'loss': '12.2168'}
+{'variant': 'compile', 'status': 'the tenant did not run; see /home/jiaxuan/Documents/Projects/kvcache-vram_size/coloc_adjust/results_prof/seg_compile.log'}
+{'variant': 'compile_vocab4096', 'status': 'the tenant did not run; see /home/jiaxuan/Documents/Projects/kvcache-vram_size/coloc_adjust/results_prof/seg_compile_vocab4096.log'}
+{'variant': 'compile_vocab2048', 'status': 'the tenant did not run; see /home/jiaxuan/Documents/Projects/kvcache-vram_size/coloc_adjust/results_prof/seg_compile_vocab2048.log'}
+# Bytes per segment of a tenant step (2026-11-21)
+
+Tenant alone, green context of 32 SMs, Nsight Systems GPU metrics at 10000 Hz; 1 % = 17.63 GB/s read, 17.63 GB/s write.
+In 'blocks' the last block's forward segment also holds whatever follows it without a checkpoint (with the model's own loss: the whole output layer and loss).
+
+| variant | step ms | tokens/s | GB per step | MB per token | blocks forward GB | blocks backward GB | head segments GB | largest segment | its GB | its ms | its GB/s | loss at step 20 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| base | 356.0 | 11511 | 57.17 | 13.95 | 41.89 | 15.13 | 0.00 | blk23:fwd | 7.969 | 19.27 | 413 | 12.2168 |
+| split | 358.5 | 11425 | 57.00 | 13.92 | 10.39 | 15.03 | 31.44 | head:logsoftmax_bwd | 2.037 | 1.44 | 1414 | 12.2165 |
+| vocab1024 | 471.5 | 8687 | 29.60 | 7.23 | 10.40 | 15.06 | 3.99 | blk3:bwd | 0.176 | 1.58 | 111 | 12.2154 |
+| vocab2048 | 429.8 | 9533 | 30.42 | 7.42 | 10.40 | 15.07 | 4.80 | blk3:bwd | 0.177 | 1.58 | 112 | 12.2165 |
+| vocab4096 | 410.7 | 9975 | 35.00 | 8.54 | 10.39 | 15.56 | 8.91 | blk6:bwd | 0.179 | 1.61 | 111 | 12.2164 |
+| vocab8192 | 402.2 | 10184 | 40.41 | 9.87 | 10.41 | 15.17 | 14.68 | blk8:bwd | 0.171 | 1.60 | 107 | 12.2165 |
+| vocab16384 | 397.9 | 10297 | 53.08 | 12.95 | 10.40 | 15.10 | 27.43 | head:pass2 | 0.420 | 1.85 | 227 | 12.2168 |
+| vocab32768 | 409.8 | 9996 | 71.44 | 17.44 | 10.41 | 15.08 | 45.80 | head:pass2 | 1.471 | 4.11 | 358 | 12.2168 |
+
+compile: the tenant did not run; see /home/jiaxuan/Documents/Projects/kvcache-vram_size/coloc_adjust/results_prof/seg_compile.log
+
+compile_vocab4096: the tenant did not run; see /home/jiaxuan/Documents/Projects/kvcache-vram_size/coloc_adjust/results_prof/seg_compile_vocab4096.log
+
+compile_vocab2048: the tenant did not run; see /home/jiaxuan/Documents/Projects/kvcache-vram_size/coloc_adjust/results_prof/seg_compile_vocab2048.log
+

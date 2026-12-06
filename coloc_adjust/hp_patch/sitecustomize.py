@@ -60,7 +60,12 @@ if os.environ.get("COLOC_ENGINE_SMS"):
                 state["g"] = GreenCtx(n, device=0, remaining=bool(os.environ.get("COLOC_ENGINE_SMS_REMAINING")))   # REMAINING: the SMs left after an n-SM split (a second engine disjoint from one on the first n)
                 print(f"[coloc hp_patch] engine steps on a green context of {state['g'].sm_count} SMs{' (remaining partition)' if os.environ.get('COLOC_ENGINE_SMS_REMAINING') else ''}", file=sys.stderr)
             return state["g"].torch_stream()
-        for name in ("execute_model", "sample_tokens"):
+        # COLOC_ENGINE_GREEN_CAPTURE=1 (Nov 23): the CUDA graphs are recorded on the green context's stream too. vLLM records them once
+        # at startup (capture_model) on the stream current at that time; without this they are recorded on the ordinary context's stream
+        # and the green context does not confine a default-mode engine.
+        names = ("execute_model", "sample_tokens") + (("capture_model",) if os.environ.get("COLOC_ENGINE_GREEN_CAPTURE") == "1" else ())
+        if "capture_model" in names: print("[coloc hp_patch] CUDA graphs are recorded on the green context's stream", file=sys.stderr)
+        for name in names:
             orig = getattr(R, name)
             def wrapped(self, *a, _orig=orig, **kw):
                 with torch.cuda.stream(_stream(self)):

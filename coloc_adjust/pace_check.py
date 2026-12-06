@@ -34,6 +34,7 @@ def case_flags(c):
     f += ["--gbps-cap", str(args.gbps)]
     if mode == "step": f += ["--pace", "bytes", "--pace-window-ms", "0"]
     elif mode[0] == "w": f += ["--pace", "bytes", "--pace-window-ms", mode[1:]]
+    elif mode[0] == "s": f += ["--pace", "bytes", "--pace-window-ms", mode[1:], "--pace-strict"]      # sN: the budget as an upper bound, window N ms
     elif mode.startswith("block"): f += ["--pace", "block", "--slice-blocks", mode[5:]]
     else: raise SystemExit(f"unknown mode in {c}")
     return v, f

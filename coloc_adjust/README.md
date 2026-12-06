@@ -38,7 +38,7 @@ the command line that launches them: `pkill -f` inside the scripts would match t
 
 ## Environment traps (read before running anything)
 
-- Model weights are only under `/mnt/storage/huggingface`; tool shells do not read `~/.profile`, so every launcher must `export HF_HOME` itself.
+- Model weights are only under `/home/jiaxuan/.cache/huggingface`; tool shells do not read `~/.profile`, so every launcher must `export HF_HOME` itself.
 - Check that the GPUs are idle first (other projects use them); one MPS daemon and one pipe directory per GPU.
 - Too much pinned host RAM freezes the machine; keep LMCache's pinned L1 to a few GiB. `/dev/shm` is 31 GiB, and both engines' host-RAM tiers must fit in it together.
 - `stop.sh` kills every vLLM; `pgrep -f` / `pkill -f` match their own shell. A cleanup that runs `pkill -f ft_worker.py` on one card also kills a tenant on the other card (it did on Nov 16): the launchers now spare `corun2_` / `tenant_bytes` processes.

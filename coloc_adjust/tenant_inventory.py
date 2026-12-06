@@ -11,7 +11,7 @@ whatever dtype the CPU run uses. Assumption behind the total: in eager execution
 its own kernel, reads its inputs from GPU memory and writes its output there. Fused GPU kernels
 (for example a fused attention) move less than this count; that difference is what D1 measures."""
 import argparse, collections, os, sys
-os.environ.setdefault("CUDA_VISIBLE_DEVICES", ""); os.environ.setdefault("HF_HOME", "/mnt/storage/huggingface")
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", ""); os.environ.setdefault("HF_HOME", "/home/jiaxuan/.cache/huggingface")
 import torch
 from torch.utils._python_dispatch import TorchDispatchMode
 ap = argparse.ArgumentParser()

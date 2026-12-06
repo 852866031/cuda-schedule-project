@@ -97,20 +97,55 @@ class BytePacer:
     GPU (sync) and sleeps until the bytes done so far are paid for. end_step() settles the whole step, so the step's
     period is its bytes / budget whatever the window; with window 0 that is the only pause (BWS-Budget).
     Being late (a segment slower than the budget allows) is carried as a debt and made up by shorter pauses, up to
-    `max_debt` seconds; anything beyond is forgiven, so a stall is not followed by a long burst."""
+    `max_debt` seconds; anything beyond is forgiven, so a stall is not followed by a long burst.
+
+    strict=True (Nov 22: the budget as an upper bound, not an average). A sliding-window limit replaces the ledger:
+    over any stretch of `window` seconds the tenant may move at most budget x window GB. At every checkpoint the pacer
+    waits for the GPU, notes the bytes of the segment just done with the time it ended, and before the next segment
+    (its bytes are in the table) sleeps until the bytes noted in the last `window` seconds plus the next segment fit
+    into budget x window. Nothing is made up afterwards: a part of the step that is slower than the budget just takes
+    its time, so the step's period is longer than bytes / budget. A single segment larger than budget x window runs once
+    the window is empty. The history is kept across steps."""
     def __init__(self, sync, clock=time.time, sleep=time.sleep, poll=None, min_sleep=2e-4, stop=lambda: False):
         self.sync, self.clock, self.sleep, self.poll, self.min_sleep, self.stop = sync, clock, sleep, poll, min_sleep, stop
         self.active = False; self.units = 0; self.debt = 0.0; self.table = None; self._zero()
+        self.hist = []; self.hsum = 0.0          # strict mode: (time until which a finished segment counts, its GB)
     def _zero(self): self.slices = 0; self.sleep_s = 0.0; self.final_sleep_s = 0.0; self.late = 0; self.late_s = 0.0; self.forgiven_s = 0.0; self.mismatch = False
-    def begin_step(self, table, gbps, window_s):
+    def begin_step(self, table, gbps, window_s, strict=False):
         """table: a SegTable for the shape of this step, or None (then nothing is paced here); gbps: the budget"""
-        self.units = 0; self._zero(); self.table = table
+        self.units = 0; self._zero(); self.table = table; self.strict = bool(strict and window_s and window_s > 0)
         self.active = bool(table is not None and gbps and gbps > 0)
         if not self.active: self.debt = 0.0; return
         self.gbps = float(gbps); self.window = float(window_s or 0.0)
         self.chunk = self.gbps * self.window if self.window > 0 else float("inf")
         self.max_debt = self.window if self.window > 0 else 0.05
         self.next_border = self.chunk; self.t0 = self.clock() - min(self.debt, self.max_debt)
+        if self.strict: self.debt = 0.0; self.cap = self.gbps * self.window; self._room(self.table.cum[1] - self.table.cum[0], note=None)
+    def _room(self, next_gb, note):
+        """strict mode. note: GB of the segment that just ended (None at the start of a step); next_gb: GB of the segment about to run"""
+        self.sync(); now = self.clock()
+        if note: self._note(now, note)
+        self._evict(now)
+        if self.hsum + next_gb <= self.cap or not self.hist: return
+        left, due = self.hsum, now                         # the moment enough of the noted bytes have left the window
+        for t, g in sorted(self.hist):
+            left -= g; due = t
+            if left + next_gb <= self.cap: break
+        if due - now > self.min_sleep:
+            while not self.stop():
+                rest = due - self.clock()
+                if rest <= 0: break
+                self.sleep(min(0.05, rest))
+                if self.poll: self.poll()
+            self.slices += 1; self.sleep_s += self.clock() - now
+        self._evict(self.clock())
+    def _note(self, now, gb):
+        """a segment of gb GB ended now; it counts until `window` later, or gb / budget later if that is longer (a segment larger than
+        budget x window: the average still holds)"""
+        self.hist.append((now + max(self.window, gb / self.gbps), gb)); self.hsum += gb
+    def _evict(self, now):
+        keep = [(t, g) for t, g in self.hist if t > now]
+        self.hist = keep; self.hsum = sum(g for _, g in keep)
     def _settle(self, done_gb, final=False):
         self.sync()
         now = self.clock(); due = self.t0 + done_gb / self.gbps
@@ -132,14 +167,19 @@ class BytePacer:
         if not self.active: return
         if self.units > self.table.n: self.mismatch = True; return
         done = self.table.cum[self.units]
+        if self.strict:
+            c = self.table.cum; self._room(c[self.units + 1] - c[self.units], note=c[self.units] - c[self.units - 1]); return
         if done < self.next_border: return
         self._settle(done); self.next_border = (math.floor(done / self.chunk) + 1) * self.chunk
     def end_step(self):
         r = dict(active=self.active, units=self.units)
         if self.active:
             if self.units != self.table.n: self.mismatch = True
-            self._settle(self.table.total, final=True)
-            self.debt = max(0.0, min(self.max_debt, self.clock() - (self.t0 + self.table.total / self.gbps)))
+            if self.strict:                                      # note the last segment; the next step waits for room itself
+                c = self.table.cum; self.sync(); self._note(self.clock(), c[-1] - c[-2]); self.debt = 0.0
+            else:
+                self._settle(self.table.total, final=True)
+                self.debt = max(0.0, min(self.max_debt, self.clock() - (self.t0 + self.table.total / self.gbps)))
         r.update(slices=self.slices, sleep_s=self.sleep_s, final_sleep_s=self.final_sleep_s, late=self.late, late_s=self.late_s, forgiven_s=self.forgiven_s, mismatch=self.mismatch)
         self.active = False
         return r

@@ -1,0 +1,10 @@
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]Loading weights: 100%|██████████| 290/290 [00:00<00:00, 24575.17it/s]
+ft_worker: per-segment table for shape 2: /home/jiaxuan/Documents/Projects/kvcache-vram_size/coloc_adjust/results_prof/seg_cb_vocab4096f.csv: 505 checkpoints, 21.87 GB per step, largest piece 0.12 GB
+ft_worker: compiled shape cfg 1 (k=2) in 5 s
+ft_worker: compiled shape cfg 2 (k=4) in 7 s
+ft_worker: compiled shape cfg 3 (k=8) in 4 s
+ft_worker: per-segment table for shape 3: /home/jiaxuan/Documents/Projects/kvcache-vram_size/coloc_adjust/results_prof/seg_cb_vocab4096f_t3.csv: 1009 checkpoints, 29.13 GB per step, largest piece 0.08 GB
+  step 20 cfg 3 (tier 1 k=8 off=0): 1517 ms, 2699 tok/s, peak 1.45 GiB, budget 20.00, gated 0 ms
+/home/jiaxuan/Documents/Projects/kvcache-vram_size/kvcached_validation/.venv-main/lib/python3.12/site-packages/peft/utils/save_and_load.py:313: UserWarning: Could not find a config file in Qwen/Qwen2.5-0.5B - will assume that the vocabulary was not modified.
+  warnings.warn(
+ft_worker: stopped at step 26

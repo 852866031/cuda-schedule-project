@@ -1,0 +1,12 @@
+{'case': 'cb_vocab4096f_w12', 'variant': 'cb_vocab4096f', 'budget_gbps': '19.2', 'steps': 39, 'period_ms': '1139.9', 'expected_ms': '1139.3', 'begin_to_end_ms': '1131.9', 'gb_per_step': '28.65', 'table_gb': '21.87', 'mean_gbps': '25.1', 'tok_s': '3593', 'w12_p50': '25', 'w12_p90': '31', 'w12_p99': '34', 'w12_max': '39', 'w100_p50': '25', 'w100_p90': '27', 'w100_max': '29', 'over200_pct': '0.9', 'over500_pct': '0.00', 'pauses_per_step': '94', 'pause_in_step_ms': '793', 'pause_after_ms': '7', 'late_per_step': '0.0', 'late_max_ms': '0.0', 'forgiven_ms_per_step': '0.0'}
+{'case': 'cb_vocab4096f_s12', 'variant': 'cb_vocab4096f', 'budget_gbps': '19.2', 'steps': 24, 'period_ms': '1707.6', 'expected_ms': '1139.3', 'begin_to_end_ms': '1707.1', 'gb_per_step': '32.19', 'table_gb': '21.87', 'mean_gbps': '18.8', 'tok_s': '2399', 'w12_p50': '19', 'w12_p90': '25', 'w12_p99': '31', 'w12_max': '34', 'w100_p50': '19', 'w100_p90': '22', 'w100_max': '24', 'over200_pct': '0.6', 'over500_pct': '0.00', 'pauses_per_step': '152', 'pause_in_step_ms': '1332', 'pause_after_ms': '0', 'late_per_step': '0.0', 'late_max_ms': '0.0', 'forgiven_ms_per_step': '0.0'}
+# The paced tenant alone: bytes against the budget (2026-11-22)
+
+Tenant alone on a green context of 32 SMs; memory read + write throughput from Nsight Systems at 10 kHz (1 % = 17.63 GB/s).
+Case = variant_mode: free = no budget; step = byte ledger, one pause after the step; wN = byte ledger, chunks of budget x N ms; blockN = the pacer of Nov 16.
+
+| case | budget GB/s | period ms | expected ms | GB per step | mean GB/s | tok/s | 12 ms windows: p50 / p90 / p99 / max GB/s | 100 ms windows: p50 / p90 / max | time over 200 / 500 GB/s | pauses per step | late per step (max ms) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| cb_vocab4096f_w12 | 19.2 | 1139.9 | 1139.3 | 28.65 | 25.1 | 3593 | 25 / 31 / 34 / 39 | 25 / 27 / 29 | 0.9 % / 0.00 % | 94 | 0.0 (0.0) |
+| cb_vocab4096f_s12 | 19.2 | 1707.6 | 1139.3 | 32.19 | 18.8 | 2399 | 19 / 25 / 31 / 34 | 19 / 22 / 24 | 0.6 % / 0.00 % | 152 | 0.0 (0.0) |
+

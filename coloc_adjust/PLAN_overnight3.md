@@ -74,7 +74,7 @@ either: only the loss at equal tokens is logged.
   project is touched.
 - Power limit 500 W on that card, as in every earlier run (both cards stood at 600 W when this was
   written; changing it needs root). The launchers already refuse to start above 500 W.
-- `HF_HOME=/mnt/storage/huggingface`.
+- `HF_HOME=/home/jiaxuan/.cache/huggingface`.
 - Host RAM: the engine's host tier is 28 GiB in `/dev/shm` as in round 2. With 38 GiB available at
   planning time (21 GiB used by other work) this is tight; if less than 34 GiB is available at
   start, the tier is set to 20 GiB. The baseline is run in the same night in either case, at the

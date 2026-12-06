@@ -1,0 +1,20 @@
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]Loading weights: 100%|██████████| 290/290 [00:00<00:00, 23715.11it/s]
+ft_worker: per-segment table /home/jiaxuan/Documents/Projects/kvcache-vram_size/coloc_adjust/results_prof/seg_cb_vocab4096f.csv: 505 checkpoints, 21.87 GB per step, largest piece 0.12 GB
+ft_worker: compiled shape cfg 0 (k=1) in 12 s
+ft_worker: compiled shape cfg 1 (k=2) in 0 s
+ft_worker: compiled shape cfg 2 (k=4) in 0 s
+ft_worker: compiled shape cfg 3 (k=8) in 4 s
+  step 20 cfg 0 (tier 0 k=1 off=0): 259 ms, 15837 tok/s, peak 4.28 GiB, budget 20.00, gated 0 ms
+  step 40 cfg 0 (tier 0 k=1 off=0): 258 ms, 15853 tok/s, peak 4.28 GiB, budget 20.00, gated 0 ms
+  step 60 cfg 0 (tier 0 k=1 off=0): 258 ms, 15861 tok/s, peak 4.28 GiB, budget 20.00, gated 0 ms
+  step 80 cfg 0 (tier 0 k=1 off=0): 260 ms, 15728 tok/s, peak 4.28 GiB, budget 20.00, gated 0 ms
+  step 100 cfg 0 (tier 0 k=1 off=0): 260 ms, 15724 tok/s, peak 4.28 GiB, budget 20.00, gated 0 ms
+  step 120 cfg 0 (tier 0 k=1 off=0): 260 ms, 15733 tok/s, peak 4.28 GiB, budget 20.00, gated 0 ms
+  step 140 cfg 0 (tier 0 k=1 off=0): 260 ms, 15735 tok/s, peak 4.28 GiB, budget 20.00, gated 0 ms
+  step 160 cfg 0 (tier 0 k=1 off=0): 261 ms, 15713 tok/s, peak 4.28 GiB, budget 20.00, gated 0 ms
+  step 180 cfg 0 (tier 0 k=1 off=0): 261 ms, 15702 tok/s, peak 4.28 GiB, budget 20.00, gated 0 ms
+  step 200 cfg 0 (tier 0 k=1 off=0): 260 ms, 15749 tok/s, peak 4.28 GiB, budget 20.00, gated 0 ms
+  step 220 cfg 0 (tier 0 k=1 off=0): 260 ms, 15736 tok/s, peak 4.28 GiB, budget 20.00, gated 0 ms
+/home/jiaxuan/Documents/Projects/kvcache-vram_size/kvcached_validation/.venv-main/lib/python3.12/site-packages/peft/utils/save_and_load.py:313: UserWarning: Could not find a config file in Qwen/Qwen2.5-0.5B - will assume that the vocabulary was not modified.
+  warnings.warn(
+ft_worker: stopped at step 225

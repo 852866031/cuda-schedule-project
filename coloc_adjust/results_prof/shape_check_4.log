@@ -1,0 +1,16 @@
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]Loading weights: 100%|██████████| 290/290 [00:00<00:00, 25212.95it/s]
+ft_worker: per-segment table /home/jiaxuan/Documents/Projects/kvcache-vram_size/coloc_adjust/results_prof/seg_cb_vocab4096f.csv: 505 checkpoints, 21.87 GB per step, largest piece 0.12 GB
+ft_worker: compiled shape cfg 0 (k=1) in 12 s
+ft_worker: compiled shape cfg 1 (k=2) in 0 s
+ft_worker: compiled shape cfg 2 (k=4) in 0 s
+ft_worker: compiled shape cfg 3 (k=8) in 4 s
+[transformers] `use_cache=True` is incompatible with gradient checkpointing. Setting `use_cache=False`.
+  step 20 cfg 4 (tier 2 k=8 off=0): 468 ms, 8747 tok/s, peak 1.08 GiB, budget 20.00, gated 0 ms
+  step 40 cfg 4 (tier 2 k=8 off=0): 469 ms, 8736 tok/s, peak 1.08 GiB, budget 20.00, gated 0 ms
+  step 60 cfg 4 (tier 2 k=8 off=0): 468 ms, 8747 tok/s, peak 1.08 GiB, budget 20.00, gated 0 ms
+  step 80 cfg 4 (tier 2 k=8 off=0): 468 ms, 8754 tok/s, peak 1.08 GiB, budget 20.00, gated 0 ms
+  step 100 cfg 4 (tier 2 k=8 off=0): 471 ms, 8701 tok/s, peak 1.08 GiB, budget 20.00, gated 0 ms
+  step 120 cfg 4 (tier 2 k=8 off=0): 468 ms, 8757 tok/s, peak 1.08 GiB, budget 20.00, gated 0 ms
+/home/jiaxuan/Documents/Projects/kvcache-vram_size/kvcached_validation/.venv-main/lib/python3.12/site-packages/peft/utils/save_and_load.py:313: UserWarning: Could not find a config file in Qwen/Qwen2.5-0.5B - will assume that the vocabulary was not modified.
+  warnings.warn(
+ft_worker: stopped at step 125

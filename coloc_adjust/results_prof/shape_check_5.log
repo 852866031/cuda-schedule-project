@@ -1,0 +1,74 @@
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]Loading weights: 100%|██████████| 290/290 [00:00<00:00, 26499.96it/s]
+ft_worker: per-segment table /home/jiaxuan/Documents/Projects/kvcache-vram_size/coloc_adjust/results_prof/seg_cb_vocab4096.csv: 505 checkpoints, 28.08 GB per step, largest piece 0.13 GB
+ft_worker: compiled shape cfg 0 (k=1) in 11 s
+ft_worker: compiled shape cfg 1 (k=2) in 0 s
+ft_worker: compiled shape cfg 2 (k=4) in 0 s
+ft_worker: compiled shape cfg 3 (k=8) in 4 s
+[transformers] `use_cache=True` is incompatible with gradient checkpointing. Setting `use_cache=False`.
+Traceback (most recent call last):
+  File "/home/jiaxuan/Documents/Projects/kvcache-vram_size/coloc_adjust/ft_worker.py", line 556, in <module>
+    main()
+  File "/home/jiaxuan/Documents/Projects/kvcache-vram_size/coloc_adjust/ft_worker.py", line 504, in main
+    loss, tokens = train_step(cfg, ids)
+                   ^^^^^^^^^^^^^^^^^^^^
+  File "/home/jiaxuan/Documents/Projects/kvcache-vram_size/coloc_adjust/ft_worker.py", line 393, in train_step
+    offload["mgr"].backward(loss)
+  File "/home/jiaxuan/Documents/Projects/kvcache-vram_size/coloc_adjust/layer_offload.py", line 171, in backward
+    loss.backward()
+  File "/home/jiaxuan/Documents/Projects/kvcache-vram_size/kvcached_validation/.venv-main/lib/python3.12/site-packages/torch/_tensor.py", line 623, in backward
+    torch.autograd.backward(
+  File "/home/jiaxuan/Documents/Projects/kvcache-vram_size/kvcached_validation/.venv-main/lib/python3.12/site-packages/torch/autograd/__init__.py", line 395, in backward
+    _engine_run_backward(
+  File "/home/jiaxuan/Documents/Projects/kvcache-vram_size/kvcached_validation/.venv-main/lib/python3.12/site-packages/torch/autograd/graph.py", line 979, in _engine_run_backward
+    return Variable._execution_engine.run_backward(  # Calls into the C++ engine to run the backward pass
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/jiaxuan/Documents/Projects/kvcache-vram_size/kvcached_validation/.venv-main/lib/python3.12/site-packages/torch/autograd/function.py", line 333, in apply_boxed
+    return self._get_user_fn()(self, *args)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/jiaxuan/Documents/Projects/kvcache-vram_size/kvcached_validation/.venv-main/lib/python3.12/site-packages/torch/_functorch/_aot_autograd/runtime_wrappers.py", line 3473, in backward
+    return CompiledFunction._bwd_fn(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/jiaxuan/Documents/Projects/kvcache-vram_size/kvcached_validation/.venv-main/lib/python3.12/site-packages/torch/_functorch/_aot_autograd/subclass_codegen.py:codegen(compiled_function_backward)", line 22, in _compiled_backward
+  File "/home/jiaxuan/Documents/Projects/kvcache-vram_size/kvcached_validation/.venv-main/lib/python3.12/site-packages/torch/_functorch/_aot_autograd/subclass_codegen.py:codegen(compiled_function_backward)", line 15, in impl_fn
+  File "/home/jiaxuan/Documents/Projects/kvcache-vram_size/kvcached_validation/.venv-main/lib/python3.12/site-packages/torch/_functorch/_aot_autograd/runtime_wrappers.py", line 3551, in _backward_impl
+    return call_func_at_runtime_with_args(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/jiaxuan/Documents/Projects/kvcache-vram_size/kvcached_validation/.venv-main/lib/python3.12/site-packages/torch/_functorch/_aot_autograd/utils.py", line 126, in call_func_at_runtime_with_args
+    out = normalize_as_list(f(args))
+                            ^^^^^^^
+  File "/home/jiaxuan/Documents/Projects/kvcache-vram_size/kvcached_validation/.venv-main/lib/python3.12/site-packages/torch/_dynamo/eval_frame.py", line 1446, in _fn
+    return fn(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/home/jiaxuan/Documents/Projects/kvcache-vram_size/kvcached_validation/.venv-main/lib/python3.12/site-packages/torch/_inductor/output_code.py", line 763, in __call__
+    return self.current_callable(inputs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/torchinductor_jiaxuan/zd/czduevayc5nqlirugcjc57d2lpre3epcs7mbt73hdpuzdkyqjk5x.py", line 1329, in call
+    extern_kernels.addmm(primals_4, reinterpret_tensor(buf2, (512, 896), (896, 1), 0), reinterpret_tensor(primals_3, (896, 896), (1, 896), 0), alpha=1, beta=1, out=buf3)
+RuntimeError: The expanded size of the tensor (896) must match the existing size (0) at non-singleton dimension 1.  Target sizes: [512, 896].  Tensor sizes: [0]
+[W1122 00:28:35.457776361 CachingHostAllocator.cpp:26] Warning: Exception in pinned allocator free(), rethrowing (function free)
+terminate called after throwing an instance of 'c10::AcceleratorError'
+  what():  CUDA error: an illegal memory access was encountered
+Search for `cudaErrorIllegalAddress' in https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html for more information.
+CUDA kernel errors might be asynchronously reported at some other API call, so the stacktrace below might be incorrect.
+For debugging consider passing CUDA_LAUNCH_BLOCKING=1
+
+Exception raised from createEvent at /__w/pytorch/pytorch/c10/cuda/CUDAEvent.h:262 (most recent call first):
+frame #0: c10::Error::Error(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x9d (0x743f8d363bfd in /home/jiaxuan/Documents/Projects/kvcache-vram_size/kvcached_validation/.venv-main/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #1: <unknown function> + 0xc4e9 (0x743f8d7ac4e9 in /home/jiaxuan/Documents/Projects/kvcache-vram_size/kvcached_validation/.venv-main/lib/python3.12/site-packages/torch/lib/libc10_cuda.so)
+frame #2: <unknown function> + 0xce9060 (0x743ed6ae9060 in /home/jiaxuan/Documents/Projects/kvcache-vram_size/kvcached_validation/.venv-main/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #3: <unknown function> + 0xcebf1c (0x743ed6aebf1c in /home/jiaxuan/Documents/Projects/kvcache-vram_size/kvcached_validation/.venv-main/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #4: <unknown function> + 0xce5971 (0x743ed6ae5971 in /home/jiaxuan/Documents/Projects/kvcache-vram_size/kvcached_validation/.venv-main/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so)
+frame #5: <unknown function> + 0x86ae4 (0x743f8d340ae4 in /home/jiaxuan/Documents/Projects/kvcache-vram_size/kvcached_validation/.venv-main/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #6: c10::TensorImpl::~TensorImpl() + 0x9 (0x743f8d33b219 in /home/jiaxuan/Documents/Projects/kvcache-vram_size/kvcached_validation/.venv-main/lib/python3.12/site-packages/torch/lib/libc10.so)
+frame #7: <unknown function> + 0x8752b5 (0x743f040752b5 in /home/jiaxuan/Documents/Projects/kvcache-vram_size/kvcached_validation/.venv-main/lib/python3.12/site-packages/torch/lib/libtorch_python.so)
+frame #8: <unknown function> + 0x875341 (0x743f04075341 in /home/jiaxuan/Documents/Projects/kvcache-vram_size/kvcached_validation/.venv-main/lib/python3.12/site-packages/torch/lib/libtorch_python.so)
+frame #9: python() [0x57aace]
+frame #10: python() [0x51af78]
+frame #11: python() [0x50bfc8]
+frame #12: python() [0x510a98]
+<omitting python frames>
+frame #14: python() [0x62023f]
+frame #18: <unknown function> + 0x2a1ca (0x743f8f42a1ca in /lib/x86_64-linux-gnu/libc.so.6)
+frame #19: __libc_start_main + 0x8b (0x743f8f42a28b in /lib/x86_64-linux-gnu/libc.so.6)
+frame #20: python() [0x5d01f9]
+

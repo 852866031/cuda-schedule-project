@@ -1,0 +1,12 @@
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]Loading weights: 100%|██████████| 290/290 [00:00<00:00, 23084.55it/s]
+ft_worker: per-segment table for shape 2: /home/jiaxuan/Documents/Projects/kvcache-vram_size/coloc_adjust/results_prof/seg_cb_vocab4096f.csv: 505 checkpoints, 21.87 GB per step, largest piece 0.12 GB
+/home/jiaxuan/Documents/Projects/kvcache-vram_size/kvcached_validation/.venv-main/lib/python3.12/site-packages/torch/_inductor/compile_fx.py:321: UserWarning: TensorFloat32 tensor cores for float32 matrix multiplication available but not enabled. Consider setting `torch.set_float32_matmul_precision('high')` for better performance.
+  warnings.warn(
+ft_worker: compiled shape cfg 1 (k=2) in 16 s
+ft_worker: compiled shape cfg 2 (k=4) in 7 s
+ft_worker: compiled shape cfg 3 (k=8) in 4 s
+ft_worker: per-segment table for shape 1: /home/jiaxuan/Documents/Projects/kvcache-vram_size/coloc_adjust/results_prof/seg_cb_vocab4096f_t1.csv: 253 checkpoints, 20.48 GB per step, largest piece 0.24 GB
+  step 20 cfg 1 (tier 1 k=2 off=0): 1067 ms, 3839 tok/s, peak 2.71 GiB, budget 20.00, gated 0 ms
+/home/jiaxuan/Documents/Projects/kvcache-vram_size/kvcached_validation/.venv-main/lib/python3.12/site-packages/peft/utils/save_and_load.py:313: UserWarning: Could not find a config file in Qwen/Qwen2.5-0.5B - will assume that the vocabulary was not modified.
+  warnings.warn(
+ft_worker: stopped at step 27

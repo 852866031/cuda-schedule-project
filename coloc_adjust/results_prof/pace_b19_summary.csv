@@ -1,0 +1,3 @@
+case,variant,budget_gbps,steps,period_ms,expected_ms,begin_to_end_ms,gb_per_step,table_gb,mean_gbps,tok_s,w12_p50,w12_p90,w12_p99,w12_max,w100_p50,w100_p90,w100_max,over200_pct,over500_pct,pauses_per_step,pause_in_step_ms,pause_after_ms,late_per_step,late_max_ms,forgiven_ms_per_step
+cb_vocab4096f_w12,cb_vocab4096f,19.2,39,1139.9,1139.3,1131.9,28.65,21.87,25.1,3593,25,31,34,39,25,27,29,0.9,0.00,94,793,7,0.0,0.0,0.0
+cb_vocab4096f_s12,cb_vocab4096f,19.2,24,1707.6,1139.3,1707.1,32.19,21.87,18.8,2399,19,25,31,34,19,22,24,0.6,0.00,152,1332,0,0.0,0.0,0.0

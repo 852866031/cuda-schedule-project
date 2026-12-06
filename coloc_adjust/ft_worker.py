@@ -62,6 +62,7 @@ ap.add_argument("--gbps-cap", type=float, default=0.0, help="fixed GB/s allowanc
 ap.add_argument("--bpt-json", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "results_o3", "bytes_per_token.json"), help="MB per token by variant and shape (tenant_bytes.py)")
 ap.add_argument("--bpt-variant", default="base", help="row of --bpt-json used to turn GB/s into tokens/s ('base' also for a variant that must do the usual tenant's tokens/s)")
 ap.add_argument("--pace", default="step", choices=["step", "block", "bytes"], help="keep the cap by pausing after a step, in slices at block boundaries (equal work assumed per checkpoint), or by the byte ledger: chunks of equal bytes from the per-segment table; the budget file's 'pace' overrides")
+ap.add_argument("--pace-strict", action="store_true", help="with --pace bytes and a window: the budget as an upper bound (pacing.BytePacer, strict): chunks never larger than budget x window, a late chunk is not made up for")
 ap.add_argument("--pace-window-ms", type=float, default=12.0, help="with --pace bytes: a chunk is GB/s x this window; 0 = one pause after the step (BWS-Budget). The budget file's 'window' overrides")
 ap.add_argument("--seg-table", default=None, help="per-segment bytes of a step (segment_bytes.py); default: results_prof/seg_<variant of these flags>.csv")
 ap.add_argument("--seg-table-cfg", type=int, default=2, help="the shape (TIERS index) the table was measured for; other shapes fall back to the pause after the step")
@@ -507,7 +508,7 @@ def main():
         pacer.begin_step(i, ids.numel(), cap if pace == "block" else None, nslice)
         window_ms = float(budget_extra["window"] if budget_extra["window"] is not None else args.pace_window_ms)
         use_tab = seg_table_for(i) if (pace == "bytes" and gbps) else None     # one table per shape
-        bpacer.begin_step(use_tab, float(gbps) if gbps else None, window_ms / 1e3)
+        bpacer.begin_step(use_tab, float(gbps) if gbps else None, window_ms / 1e3, strict=args.pace_strict)
         if NVS is not None: mark["step"] += 1; nv_mark(f"s{mark['step']}begin")
         try:
             loss, tokens = train_step(cfg, ids)

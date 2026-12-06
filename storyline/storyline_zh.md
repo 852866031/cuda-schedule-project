@@ -985,7 +985,8 @@ checkpoints between them"是图 11-1 下半那个只多加了标记的 tenant。
 
 ![图 14-2](figures/bwr_result.png)
 
-*图 14-2：三种 tenant 做同样多的训练，各自给它需要的额度。左，decode 的 TPOT 比没有 tenant 时慢多少（实心是平均，斜线是 p90）；右，tenant 的训练进度。*
+*图 14-2：普通 tenant 和两处都改的 tenant 做同样多的训练，各自给它需要的额度。左，decode 的 TPOT 比没有 tenant 时慢多少（实心是平均，斜线是 p90）；右，tenant 的训练进度。
+只做改动一的那一档没有画，数在下面的表里。*
 
 | tenant | 额度 | TPOT 平均（0.5 / 1 req/s） | TPOT p90（0.5 / 1 req/s） | decode 单步时间的 p99 | tenant 进度（0.5 / 1 req/s） |
 |---|---|---|---|---|---|

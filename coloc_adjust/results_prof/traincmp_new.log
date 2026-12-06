@@ -1,0 +1,84 @@
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]Loading weights: 100%|██████████| 290/290 [00:00<00:00, 22828.93it/s]
+ft_worker: per-segment table for shape 2: /home/jiaxuan/Documents/Projects/kvcache-vram_size/coloc_adjust/results_prof/seg_cb_vocab4096f.csv: 505 checkpoints, 21.87 GB per step, largest piece 0.12 GB
+ft_worker: compiled shape cfg 0 (k=1) in 12 s
+ft_worker: compiled shape cfg 1 (k=2) in 0 s
+ft_worker: compiled shape cfg 2 (k=4) in 0 s
+ft_worker: compiled shape cfg 3 (k=8) in 4 s
+  step 20 cfg 2 (tier 1 k=4 off=0): 319 ms, 12825 tok/s, peak 1.86 GiB, budget 20.00, gated 0 ms
+  step 40 cfg 2 (tier 1 k=4 off=0): 319 ms, 12820 tok/s, peak 1.86 GiB, budget 20.00, gated 0 ms
+  step 60 cfg 2 (tier 1 k=4 off=0): 319 ms, 12838 tok/s, peak 1.86 GiB, budget 20.00, gated 0 ms
+  step 80 cfg 2 (tier 1 k=4 off=0): 319 ms, 12833 tok/s, peak 1.86 GiB, budget 20.00, gated 0 ms
+  step 100 cfg 2 (tier 1 k=4 off=0): 319 ms, 12827 tok/s, peak 1.86 GiB, budget 20.00, gated 0 ms
+  step 120 cfg 2 (tier 1 k=4 off=0): 320 ms, 12811 tok/s, peak 1.86 GiB, budget 20.00, gated 0 ms
+  step 140 cfg 2 (tier 1 k=4 off=0): 320 ms, 12814 tok/s, peak 1.86 GiB, budget 20.00, gated 0 ms
+  step 160 cfg 2 (tier 1 k=4 off=0): 319 ms, 12830 tok/s, peak 1.86 GiB, budget 20.00, gated 0 ms
+  step 180 cfg 2 (tier 1 k=4 off=0): 319 ms, 12827 tok/s, peak 1.86 GiB, budget 20.00, gated 0 ms
+  step 200 cfg 2 (tier 1 k=4 off=0): 319 ms, 12835 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 220 cfg 2 (tier 1 k=4 off=0): 319 ms, 12831 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 240 cfg 2 (tier 1 k=4 off=0): 319 ms, 12848 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 260 cfg 2 (tier 1 k=4 off=0): 319 ms, 12828 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 280 cfg 2 (tier 1 k=4 off=0): 319 ms, 12834 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 300 cfg 2 (tier 1 k=4 off=0): 320 ms, 12815 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 320 cfg 2 (tier 1 k=4 off=0): 320 ms, 12817 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 340 cfg 2 (tier 1 k=4 off=0): 319 ms, 12823 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 360 cfg 2 (tier 1 k=4 off=0): 319 ms, 12843 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 380 cfg 2 (tier 1 k=4 off=0): 319 ms, 12846 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 400 cfg 2 (tier 1 k=4 off=0): 320 ms, 12784 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 420 cfg 2 (tier 1 k=4 off=0): 320 ms, 12817 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 440 cfg 2 (tier 1 k=4 off=0): 671 ms, 6106 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 460 cfg 2 (tier 1 k=4 off=0): 319 ms, 12843 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 480 cfg 2 (tier 1 k=4 off=0): 319 ms, 12824 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 500 cfg 2 (tier 1 k=4 off=0): 320 ms, 12818 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 520 cfg 2 (tier 1 k=4 off=0): 320 ms, 12818 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 540 cfg 2 (tier 1 k=4 off=0): 320 ms, 12814 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 560 cfg 2 (tier 1 k=4 off=0): 319 ms, 12821 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 580 cfg 2 (tier 1 k=4 off=0): 319 ms, 12824 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 600 cfg 2 (tier 1 k=4 off=0): 319 ms, 12844 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 620 cfg 2 (tier 1 k=4 off=0): 319 ms, 12823 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 640 cfg 2 (tier 1 k=4 off=0): 319 ms, 12838 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 660 cfg 2 (tier 1 k=4 off=0): 319 ms, 12840 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 680 cfg 2 (tier 1 k=4 off=0): 319 ms, 12827 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 700 cfg 2 (tier 1 k=4 off=0): 319 ms, 12849 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 720 cfg 2 (tier 1 k=4 off=0): 319 ms, 12830 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 740 cfg 2 (tier 1 k=4 off=0): 319 ms, 12840 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 760 cfg 2 (tier 1 k=4 off=0): 319 ms, 12840 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 780 cfg 2 (tier 1 k=4 off=0): 319 ms, 12838 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 800 cfg 2 (tier 1 k=4 off=0): 319 ms, 12830 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 820 cfg 2 (tier 1 k=4 off=0): 319 ms, 12833 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 840 cfg 2 (tier 1 k=4 off=0): 319 ms, 12839 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 860 cfg 2 (tier 1 k=4 off=0): 319 ms, 12859 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 880 cfg 2 (tier 1 k=4 off=0): 319 ms, 12830 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 900 cfg 2 (tier 1 k=4 off=0): 319 ms, 12836 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 920 cfg 2 (tier 1 k=4 off=0): 319 ms, 12852 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 940 cfg 2 (tier 1 k=4 off=0): 319 ms, 12844 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 960 cfg 2 (tier 1 k=4 off=0): 319 ms, 12840 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 980 cfg 2 (tier 1 k=4 off=0): 319 ms, 12836 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 1000 cfg 2 (tier 1 k=4 off=0): 319 ms, 12849 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 1020 cfg 2 (tier 1 k=4 off=0): 320 ms, 12819 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 1040 cfg 2 (tier 1 k=4 off=0): 319 ms, 12839 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 1060 cfg 2 (tier 1 k=4 off=0): 320 ms, 12816 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 1080 cfg 2 (tier 1 k=4 off=0): 319 ms, 12848 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 1100 cfg 2 (tier 1 k=4 off=0): 319 ms, 12829 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 1120 cfg 2 (tier 1 k=4 off=0): 319 ms, 12833 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 1140 cfg 2 (tier 1 k=4 off=0): 319 ms, 12828 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 1160 cfg 2 (tier 1 k=4 off=0): 319 ms, 12825 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 1180 cfg 2 (tier 1 k=4 off=0): 319 ms, 12824 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 1200 cfg 2 (tier 1 k=4 off=0): 319 ms, 12832 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 1220 cfg 2 (tier 1 k=4 off=0): 319 ms, 12835 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 1240 cfg 2 (tier 1 k=4 off=0): 319 ms, 12823 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 1260 cfg 2 (tier 1 k=4 off=0): 319 ms, 12834 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 1280 cfg 2 (tier 1 k=4 off=0): 319 ms, 12830 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 1300 cfg 2 (tier 1 k=4 off=0): 319 ms, 12822 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 1320 cfg 2 (tier 1 k=4 off=0): 319 ms, 12831 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 1340 cfg 2 (tier 1 k=4 off=0): 319 ms, 12856 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 1360 cfg 2 (tier 1 k=4 off=0): 319 ms, 12833 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 1380 cfg 2 (tier 1 k=4 off=0): 319 ms, 12828 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 1400 cfg 2 (tier 1 k=4 off=0): 319 ms, 12840 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 1420 cfg 2 (tier 1 k=4 off=0): 319 ms, 12837 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 1440 cfg 2 (tier 1 k=4 off=0): 319 ms, 12840 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 1460 cfg 2 (tier 1 k=4 off=0): 319 ms, 12823 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 1480 cfg 2 (tier 1 k=4 off=0): 319 ms, 12830 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+  step 1500 cfg 2 (tier 1 k=4 off=0): 319 ms, 12841 tok/s, peak 1.85 GiB, budget 20.00, gated 0 ms
+/home/jiaxuan/Documents/Projects/kvcache-vram_size/kvcached_validation/.venv-main/lib/python3.12/site-packages/peft/utils/save_and_load.py:313: UserWarning: Could not find a config file in Qwen/Qwen2.5-0.5B - will assume that the vocabulary was not modified.
+  warnings.warn(
+ft_worker: stopped at step 1500

@@ -1,0 +1,11 @@
+Loading weights:   0%|          | 0/290 [00:00<?, ?it/s]Loading weights: 100%|██████████| 290/290 [00:00<00:00, 23523.40it/s]
+/home/jiaxuan/Documents/Projects/kvcache-vram_size/coloc_adjust/head_check.py:22: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:822.)
+  return float(l), torch.cat([p.grad.float().flatten() for p in ps]), (time.time() - t0) * 1e3
+model's own loss   : loss 13.90935, |grad| 1.0619e+01, 34.5 ms
+own, second run    : loss 13.90935 (diff +0.0e+00), grad relative diff 4.03e-03, cosine 0.999992, 35.0 ms
+split              : loss 13.90935 (diff +0.0e+00), grad relative diff 3.87e-03, cosine 0.999993, 34.6 ms
+vocab block 4096   : loss 13.90935 (diff +0.0e+00), grad relative diff 4.92e-03, cosine 0.999988, 38.8 ms
+vocab block 8192   : loss 13.90935 (diff +0.0e+00), grad relative diff 5.00e-03, cosine 0.999988, 36.1 ms
+vocab block 16384  : loss 13.90935 (diff +0.0e+00), grad relative diff 4.82e-03, cosine 0.999989, 35.7 ms
+vocab block 32768  : loss 13.90935 (diff +0.0e+00), grad relative diff 4.93e-03, cosine 0.999988, 37.7 ms
