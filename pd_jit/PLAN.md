@@ -109,7 +109,8 @@ router forwards a request to prefill, it also sends decode a request holding onl
    for validation only; no public trace on 1P1D).
 2. 1P3D. Exploration: how to use three decode engines best. Options to compare, none chosen:
    each engine with its own host-RAM tier and sessions routed to a fixed engine; or one host-RAM store
-   shared by the three. The AgentX trace is run here and only here.
+   shared by the three. The public trace (AgentX at first; the Qwen-Bailian coder trace since Dec 8, see
+   Loads) is run here and only here.
 
 ## Loads
 
@@ -126,8 +127,28 @@ router forwards a request to prefill, it also sends decode a request holding onl
   --think 5 --seed 0`. The top step is at the rate where decode started to queue in D8 (3.2 requests/s sent).
 - **Length** (Jiaxuan, Dec 6 2026): keep a trace short, start with 8 minutes. The aim is to finish the
   validation, not to run long traces.
-- **Public production trace: AgentX, scaled down** (Jiaxuan, Dec 6 2026), on 1P3D only, after the
-  constructed load is done.
+- **Public production trace: the Qwen-Bailian coder trace** (Jiaxuan, Dec 8 2026; this replaces AgentX,
+  whose entry below is kept for the record), on 1P3D only.
+  - What it is, checked on the data (`alibaba-edu/qwen-bailian-usagetraces-anon`, Apache-2.0, downloaded
+    Dec 8 2026 to `third_party/qwen_bailian_traces/`, not in git): requests as a serving cluster received
+    them over 120 minutes, with a common clock. Per request: chat id and parent chat id (so sessions and
+    turns), arrival time, input and output length in tokens, and the ids of the prompt's 16-token blocks (so
+    which prefix was seen before). No request end times. The coder file has 43,011 requests (5.97 per
+    second), 26,406 sessions, 54 % of the requests in sessions of more than one request; input tokens p50
+    4,540, p90 12,776, max 25,777; output tokens p50 469, p90 1,789; 66.5 % of the input tokens are a prefix
+    seen before; time between a session's turns p50 118 s, p90 942 s.
+  - Why this one: it is recorded on the server side and has sessions; every prompt fits the 40,960-token
+    context unscaled. AgentX is recorded on the client side (one file per session, no common clock) and
+    only 13.9 % of its requests fit (input p50 142,016 tokens).
+  - Scaling (Jiaxuan, Dec 8): the rate, not the sizes. Keep the sessions whose root chat id is 0 modulo 4,
+    all their requests unchanged. 30 minutes: trace minutes 52-82, chosen by `scripts/bailian_window.py`
+    as the 30-minute window closest to the trace's own averages after minute 30 (the first 30 minutes
+    under-count later turns). File `traces/bailian_coder_q4_30min.jsonl`; first use in D14.
+  - BurstGPT v2.0, checked on the data the same day: only the third file has a session id, on 4.7 % of its
+    rows, and there are no prefix ids. Not used. (The Dec 6 note below, "no session identifier", was from
+    documentation and is not exact.)
+- **Replaced on Dec 8 2026 by the entry above. Public production trace: AgentX, scaled down** (Jiaxuan,
+  Dec 6 2026), on 1P3D only, after the constructed load is done.
   BurstGPT is not used (it was considered and dropped the same day; AIPerf's documentation describes it as
   one row per independent request with no session identifier).
   - What AgentX is, from a web search on Dec 6 2026, not checked against the data itself: a benchmark by
@@ -1243,3 +1264,153 @@ What follows:
   load issued by the engine itself costs the same is not measured.
 - The cost is per byte moved, not per load: in part 3 a 2 GiB load from another GPU is 8 ms at +28 %, from
   host RAM 0.17 s at +15 %.
+
+Sixth addition, written Dec 8 2026 05:10 UTC before it is run. Part 3's +14–15 % for decode during host ->
+GPU copies was measured once and none of the synthetic kinds of work reproduced it. Jiaxuan's guess: the
+path that GPUs 0 and 1 share. In part 3 only GPU 1 received host traffic, so the guess becomes: the
+engine's own traffic with GPU 1 (inputs and operations going down, tokens coming up) waits behind the copy
+on that path. The other candidate is something inside GPU 1 (for example its copy engine, which the
+engine's own small copies also use).
+Test: the engine and load of part 3 on GPU 1 (stock Qwen3-8B, 16 GiB KV pool, 16 streams, 1,024-token
+prompts, 5,500 output tokens), the same seven phases as part 3 from a second process
+(`bench_xfer.py --plan part3`), and one variable: the GPU the copies go to and come from.
+- control: no copies (a new one, on this start of the engine).
+- to GPU 1 (copies GPU 0 -> GPU 1 in the GPU -> GPU phase): a repeat of part 3.
+- to GPU 0 (GPU 2 -> GPU 0): same path to the host as GPU 1, nothing touches GPU 1's memory.
+- to GPU 2 (GPU 3 -> GPU 2): the other path, nothing touches GPU 1.
+Decode's time per token in each phase against the control at the same output positions.
+**Prediction 15:** the repeat gives part 3's numbers within 3 points: +14–15 % during host -> GPU 1 (both
+ways of copying), +2 % during GPU 1 -> host, +28 % during GPU 0 -> GPU 1.
+**Prediction 16:** copies to and from GPU 0 slow decode on GPU 1 by under 5 % in every phase, and copies
+to and from GPU 2 by under 2 %. That is, I expect the cause to be inside GPU 1 and not the shared path:
+two flows through one PCIe switch usually take turns, so the engine's small transfers should not wait long
+behind a copy to the other GPU. Low confidence (about 60 %). If host -> GPU 0 costs decode 8 % or more and
+host -> GPU 2 does not, the guess about the shared path is right and this prediction is wrong.
+
+**Outcome of the sixth addition (Dec 8 2026, 05:11–05:17 UTC; `results/d13/path_*`, `scripts/run_d13_path.sh`).**
+Engine on GPU 1 as in part 3, a new control on this start of the engine. Decode's time per token against
+the control at the same output positions; the three no-copy phases of every run are within 0.1 % of the
+control. Copy speeds are the idle ones in every run (host -> GPU 10.9 / 11.5, GPU -> host 11.7, GPU -> GPU
+249–259 GiB/s). GPUs back at 0 MiB afterwards.
+
+| copies go to / come from | host -> GPU, 64 KiB | host -> GPU, one copy | GPU -> host | GPU -> GPU into it |
+|---|---|---|---|---|
+| GPU 1 (decode's GPU), part 3 | +15.4 % | +13.9 % | +1.9 % | +28.0 % |
+| GPU 1, repeat | +13.1 % | +12.2 % | +1.6 % | +27.8 % |
+| GPU 0 (same path to the host) | +0.2 % | +0.2 % | +0.2 % | 0.0 % (GPU 2 -> GPU 0) |
+| GPU 2 (other path) | 0.0 % | +0.1 % | +0.1 % | +0.1 % (GPU 3 -> GPU 2) |
+
+- Prediction 15: right. The repeat is within 2.3 points of part 3 in every phase; the +12–15 % during host
+  -> GPU is real and repeatable.
+- Prediction 16: right. A copy at 11.5 GiB/s to GPU 0, which fills the path GPUs 0 and 1 share, costs decode
+  on GPU 1 0.2 %. The shared path is not the cause; the cost appears only when the host -> GPU copy goes
+  into decode's own GPU.
+
+Seventh addition, written Dec 8 2026 05:18 UTC before it is run. What inside GPU 1? A decode step makes
+small copies of its own between host RAM and the GPU (inputs down, sampled tokens up); the three synthetic
+kinds of work made none. Guess: those small copies wait behind the large copy when both go into the same
+GPU. Test, no engine (`--busy-kind roundtrip`, `scripts/xfer_join.py`): one process on GPU 1 repeats a
+4 KiB host -> GPU copy and a 4 KiB GPU -> host copy and times each; a second process runs the part-3
+phases first to GPU 1, then to GPU 0.
+**Prediction 17:** while the large host -> GPU copy goes into GPU 1, the median time of the small host ->
+GPU 1 copy rises from under 0.1 ms to 0.5 ms or more, and the small GPU 1 -> host copy changes by less
+than 20 %; during the large GPU 1 -> host copy the small copies in both directions rise by less than
+0.3 ms; with the large copies going to GPU 0 nothing changes by more than 20 %. Low confidence.
+
+**Outcome of the seventh addition (Dec 8 2026, 05:19–05:23 UTC; `results/d13/small_*`).** No engine. One
+process on GPU 1 times a 4 KiB copy in each direction (3,241 pairs per second with no large copy; median
+0.021 ms each way); a second process runs the large copies. GPUs back at 0 MiB afterwards.
+
+| large copy | small host -> GPU 1, median / p99 ms | small GPU 1 -> host, median / p99 ms | pairs per second |
+|---|---|---|---|
+| none | 0.021 / 0.028 | 0.021 / 0.027 | 3,241 |
+| host -> GPU 1, 64 KiB pieces | 0.026 / 0.037 | 0.027 / 0.036 | −3.7 % |
+| host -> GPU 1, one copy | 0.026 / 0.037 | 0.027 / 0.035 | −3.6 % |
+| GPU 1 -> host, 64 KiB pieces | 0.056 / 0.067 | 0.745 / 0.797 | −67.1 % |
+| GPU 0 -> GPU 1 | 0.022 / 0.027 | 0.022 / 0.034 | −0.6 % |
+| host -> GPU 0 (64 KiB; one copy) | 0.025 / 0.036 | 0.025 / 0.038 | −2.7 %; −2.8 % |
+| GPU 0 -> host | 0.029 / 0.039 | 0.029 / 0.039 | −6.3 % |
+| GPU 2 -> GPU 0 | 0.021 / 0.027 | 0.021 / 0.026 | +0.2 % |
+
+- Prediction 17: **wrong, and the other way round.** A large host -> GPU 1 copy adds 0.005 ms to a small
+  copy in either direction. It is the large GPU 1 -> host copy that holds up the small GPU 1 -> host copy,
+  by 0.72 ms (35 times longer).
+- So small copies waiting behind the large one do not explain decode's +12–15 % during host -> GPU: at
+  0.005 ms each a step would need about 500 of them to lose 2.4–2.8 ms.
+- They may explain the small cost in the other direction: decode lost 0.35–0.40 ms per step during GPU ->
+  host copies, which is what one small GPU -> host copy per step (the sampled tokens) would lose if it
+  waited about half of the 0.72 ms on average [inference, not tested].
+- Large copies to and from GPU 0 add 0.004–0.008 ms to a small copy on GPU 1: the shared path is visible,
+  at a size that does not matter for decode (sixth addition: 0.2 %).
+
+Where the +12–15 % stands after the sixth and seventh additions: measured twice; only when the host -> GPU
+copy goes into decode's own GPU; not the path shared with GPU 0, not anything on the host side (the same
+host traffic to GPU 0 costs nothing), not GPU memory traffic (11.5 GiB/s is under 1 % of it), not small
+copies waiting, and not reproduced by work made of large kernels, of 1,000 small kernels issued one by one,
+or of small copies. Not tried: work in which the GPU, not the CPU, is the limit while it runs thousands of
+short kernels per step, as a decode step does; a copy issued by the engine itself; MPS.
+
+### D14. Baseline on 1P3D with the Qwen-Bailian coder load, LMCache multiprocess connector (Dec 8 2026)
+
+**Decisions (Jiaxuan, Dec 8 2026).** The public trace is the Qwen-Bailian coder trace, not AgentX (AgentX is
+recorded on the client side and its prompts do not fit here; see Loads). The request rate is scaled by
+keeping one session in four, request sizes unchanged; 30 minutes (trace minutes 52-82, cut by
+`scripts/bailian_window.py` into `traces/bailian_coder_q4_30min.jsonl`: 2,866 requests, 1.59 per second,
+1,936 sessions, 39 % later turns). Only the baseline is run on GPUs; "in use", "JIT simulated" at three link
+speeds and the late turns are simulated from the run's request log, as for the 1P1D figure of D10
+(`scripts/sim_jit.py`). The baseline uses the LMCache multiprocess connector and must offload KV to host
+RAM; the host-RAM pool may be raised to 256 GiB and host RAM must not limit the result.
+
+**Setup** (`scripts/serve_lmc.sh up 3`, `scripts/run_d14.sh`, `scripts/replay_bailian.py`).
+- Qwen3-8B, stock vLLM 0.30.0, `--max-model-len 40960`. Prefill on GPU 0 (KV pool = vLLM's default, 0.9 of
+  the GPU). Decode on GPUs 1, 2, 3, each `--kv-cache-memory-bytes 20G`. No kvcached.
+- One LMCache server process (lmcache 0.5.5, `lmcache server`, ZMQ, 4 worker threads, chunk 256 tokens,
+  LRU), shared by the four engines; every engine runs `LMCacheMPConnector` with `kv_role = kv_both`.
+  Prefill stores a prompt's KV in the server's host-RAM pool; decode looks the prompt up there and loads
+  what it finds into its own GPU, and computes the rest itself. Host-RAM pool 256 GiB, eviction starts at
+  95 % and frees 5 % (defaults: 80 % and 20 %). The machine has 334 GiB of host RAM, 327 GiB free before
+  the start.
+- Replay: requests with trace time >= -600 s are sent at their trace time; the 600 s before 0 are warm-up
+  and not measured. A later turn also waits for its parent request to finish. Prompts are built from the
+  trace's block ids (16 fixed token ids per id), output length forced to the trace's. Each request goes to
+  prefill with `max_tokens = 1`, then to the decode engine `session mod 3`.
+- Known difference from the trace: the previous answer inside the next prompt is the trace's tokens, not the
+  tokens generated here, so decode's KV of its own answer is never reused.
+
+**Found while bringing it up (06:36-06:58 UTC, before the run).**
+- lmcache 0.5.9 (latest release) does not work with vLLM 0.30.0's torch 2.13.0 here: its compiled
+  extension `lmcache.cuda_ops` fails to load (undefined symbol; it is built for a newer torch), the server
+  falls back to a torch-only copy path, and the server process dies with a segmentation fault in
+  `torch_ops/mp_mem_kernels.py: _transfer_per_layer_fused` during the first retrieves. Seen four times
+  (1 and 4 worker threads, lazy and eager pool allocation, `save_unfull_chunk` on and off).
+- lmcache 0.5.5 (released Sep 12 2026, ten days before vLLM 0.30.0) loads its extension and works. Smoke
+  test, 1 prefill + 1 decode, the first 60 warm-up requests of the load (3 requests/s, twice the run's
+  rate): no error, server alive; decode reported 92.7 % of all prompt tokens as cached (LMCache stores
+  whole 256-token chunks, and a prompt's last chunks are sometimes not stored yet when decode asks);
+  prefill's answer to decode's first token p50 346 ms, p90 428 ms; send to prefill's answer p50 542 ms,
+  p90 1,392 ms; decode 24.5 ms per output token (median) with up to about 20 requests decoding.
+- Host-RAM pool. The 3,725 replayed requests have 553,781 distinct 16-token blocks = 1,217 GiB of KV, of
+  which 192,589 blocks (423 GiB) are used again later. No pool on this machine holds everything, so
+  something is always evicted. A least-recently-used pool replayed offline over the block ids (requests in
+  trace order, no service times): 128 GiB loses 17.8 % of the reused blocks before their reuse, 192 GiB
+  12.1 %, 256 GiB 8.3 % (202 of the 1,124 measured later turns lose some), 280 GiB 6.9 %. Keeping each
+  reused block exactly from its first to its last use would need 119 GiB at most, but that needs
+  knowledge of the future. So host RAM does limit reuse a little even at 256 GiB; the run reports how
+  much, and a prefix that was evicted is computed again by prefill.
+
+**Prediction (written 06:59 UTC Dec 8, before the run; not changed afterwards).**
+1. The run finishes with no failed request and the LMCache server stays up.
+2. Decode GPU memory in use by the requests being decoded, mean over the 30 measured minutes:
+   decode 0 (sessions mod 3 = 0) about 9.6 GiB, decode 1 about 12.8 GiB, decode 2 about 6.9 GiB; sum
+   29 GiB of the 60 GiB of KV pools (the offline estimate with 0.1 s + 20 ms per output token). I expect
+   the measured sum between 22 and 36 GiB. Decode 1 reaches its 20 GiB pool and has requests waiting at
+   some samples; decode 2 never does.
+3. Decode finds at least 85 % of all prompt tokens in LMCache or in its own prefix cache.
+4. "JIT simulated" is less than 1 GiB above "in use" per decode engine on average at each of the three
+   link speeds, so just-in-time loading would hold about half of the 60 GiB the baseline holds.
+5. Late turns (load of the earlier KV longer than the time prefill took), counted over turns whose earlier
+   KV is at least one 256-token chunk: 40-65 % at PCIe 3.0 (11.5 GiB/s, measured on this machine),
+   15-35 % at PCIe 4.0 (23 GiB/s, assumed), 5-20 % at PCIe 5.0 (46 GiB/s, assumed). More than in D10
+   (46 % / 4 % / 0 %) at the faster links, because here the earlier KV is often 5-13 thousand tokens while
+   the new part is a few hundred, so prefill is short.
+6. Fewer than 10 % of the early loads wait for room in a 20 GiB pool.

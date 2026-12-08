@@ -8,3 +8,6 @@ output/
 pd_jit/.venv/
 pd_jit/third_party/
 pd_jit/logs/
+pd_jit/.venv-lmc/
+pd_jit/.venv_lmc/
+pd_jit/.venv_lmc55/

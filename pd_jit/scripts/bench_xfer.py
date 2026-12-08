@@ -23,9 +23,10 @@ ap.add_argument("--out", required=True)
 ap.add_argument("--dst", type=int, default=1); ap.add_argument("--src", type=int, default=0)
 ap.add_argument("--gib", type=float, default=2.0)
 ap.add_argument("--suite", action="store_true"); ap.add_argument("--busy", action="store_true")
-ap.add_argument("--busy-kind", default="matmul", choices=["matmul", "memcpy", "small"],
+ap.add_argument("--busy-kind", default="matmul", choices=["matmul", "memcpy", "small", "roundtrip"],
                 help="work on the destination GPU: matrix products, or a 4 GiB copy inside its own memory")
 ap.add_argument("--busy-only", type=float, default=0, help="do only the work for this many seconds, no copies")
+ap.add_argument("--plan", default="full", choices=["full", "part3"], help="part3: the seven phases of D13 part 3")
 ap.add_argument("--scale", type=float, default=1.0, help="multiply every phase length")
 a = ap.parse_args()
 
@@ -128,6 +129,7 @@ if a.suite:
 
 # ---- timed phases --------------------------------------------------------------------------------------
 busy_times, stop = [], threading.Event()
+lat_down, lat_up = [], []                          # roundtrip only: seconds per small copy, host->GPU and GPU->host
 if a.busy:
     def work():
         bs = torch.cuda.Stream(device=DST)
@@ -136,6 +138,14 @@ if a.busy:
                 x = torch.empty(4 * GIB, dtype=torch.uint8, device=DST); x.fill_(7); y = torch.empty_like(x)
                 while not stop.is_set():
                     y.copy_(x); bs.synchronize(); busy_times.append(time.time())
+            if a.busy_kind == "roundtrip":           # small copies both ways, as a decode step makes
+                c = torch.zeros(4096, dtype=torch.uint8); g = torch.zeros(4096, dtype=torch.uint8, device=DST)
+                while not stop.is_set():
+                    t0 = time.perf_counter(); g.copy_(c); bs.synchronize()
+                    t1 = time.perf_counter(); c2 = g.cpu()
+                    t2 = time.perf_counter()
+                    busy_times.append(time.time()); lat_down.append(t1 - t0); lat_up.append(t2 - t1)
+                    time.sleep(0.0002)
             if a.busy_kind == "small":               # many small operations: 1,000 per round
                 x = torch.zeros(1024, device=DST)
                 while not stop.is_set():
@@ -150,10 +160,12 @@ if a.busy:
 
 if a.busy_only:
     time.sleep(a.busy_only); stop.set()
-    res["busy_kind"] = a.busy_kind; res["busy_times"] = busy_times
+    res["busy_kind"] = a.busy_kind; res["busy_times"] = busy_times; res["lat_down"] = lat_down; res["lat_up"] = lat_up
     json.dump(res, open(a.out, "w")); raise SystemExit(0)
 PLAN = [("none", 15), ("h2d_64k", 15), ("none", 5), ("p2p_one", 15), ("none", 5), ("d2h_64k", 15), ("h2d_one", 10),
         ("none", 5), ("p2p_out", 15), ("none", 5)]
+if a.plan == "part3":
+    PLAN = PLAN[:7]
 for name, secs in PLAN:
     secs *= a.scale
     t0 = time.time(); speeds = []
