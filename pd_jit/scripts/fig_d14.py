@@ -13,8 +13,10 @@ and the same panels as fig_sim_jit.py, with the three decode engines added up an
   3-5 the same for each decode engine.
   6  JIT simulated minus in use, the three engines added.
   7  every turn whose load would be longer than the time prefill took for it, and by how much, with the count.
-Earlier KV of a turn = the longest prefix of its prompt that an earlier replayed request already had, rounded
-down to whole 256-token chunks (what LMCache stores); under one chunk no early load is simulated.
+Earlier KV of a turn = the part of its prompt's seen prefix (the longest prefix that an earlier replayed request
+already had) that prefill reported as cached, i.e. KV that really existed when the turn arrived, rounded down to
+whole 256-token chunks (what LMCache stores); under one chunk no early load is simulated. A seen prefix that had
+been evicted from the host-RAM pool, or was not stored yet, was computed again by prefill and is not earlier KV.
 Time 0 is trace time 0 (the end of the warm-up). Requests of the warm-up that are still decoding are counted."""
 import argparse, csv, json, os
 import numpy as np
@@ -44,7 +46,7 @@ failed = [r for r in allrows if r.get("error") or not r.get("t_first") or not r.
 rows = [r for r in allrows if r not in failed]
 for r in rows:
     r["trace_earlier"] = r["earlier_tokens"]
-    r["earlier_tokens"] = r["earlier_tokens"] // a.chunk * a.chunk
+    r["earlier_tokens"] = min(r["earlier_tokens"], r.get("p_cached") or 0) // a.chunk * a.chunk
 win = [r for r in rows if F <= r["timestamp"] < T]               # the measured requests
 grid = np.arange(F - 5, T + a.dt, a.dt); gm = grid >= F
 k = int(round(1 / a.dt)); sec = lambda y: y[gm][: gm.sum() // k * k].reshape(-1, k).mean(axis=1); ts = sec(grid)
@@ -79,6 +81,8 @@ S["decode_cached_share"] = sum(r["d_cached"] or 0 for r in win) / pt
 S["prefill_cached_share"] = sum(r["p_cached"] or 0 for r in win) / pt
 te = sum(r["trace_earlier"] for r in win)
 S["trace_seen_prefix_share"] = te / pt
+S["turns_seen_prefix_ge_chunk"] = sum(r["trace_earlier"] >= a.chunk for r in win)
+S["turns_seen_prefix_ge_chunk_reused_under_90pct"] = sum(r["trace_earlier"] >= a.chunk and (r["p_cached"] or 0) < 0.9 * (r["trace_earlier"] // a.chunk * a.chunk) for r in win)
 S["prefill_reused_of_seen_prefix"] = sum(min(r["p_cached"] or 0, r["trace_earlier"]) for r in win) / te
 q = lambda x, p: float(np.percentile(x, p)) if len(x) else 0.0
 S["prefill_ms"] = [q([(r["t_prefill_done"] - r["t_send"]) * 1000 for r in win], p) for p in (50, 90, 99)]
@@ -126,9 +130,9 @@ x = ax[0]
 edges = np.arange(F, T + a.bin_s, a.bin_s); mid = (edges[:-1] + edges[1:]) / 2
 h1 = np.histogram([r["timestamp"] for r in win if r["earlier_tokens"]], edges)[0] / a.bin_s
 h0 = np.histogram([r["timestamp"] for r in win if not r["earlier_tokens"]], edges)[0] / a.bin_s
-x.bar(mid, h1, a.bin_s * 0.9, color=BLUE, label="with earlier KV (at least one 256-token chunk)")
+x.bar(mid, h1, a.bin_s * 0.9, color=BLUE, label="with earlier KV (a seen prefix of at least 256 tokens that prefill reused)")
 x.bar(mid, h0, a.bin_s * 0.9, bottom=h1, color="#b9d6f5", label="without")
-x.set_ylabel("requests / s"); x.legend(frameon=False, fontsize=8.5, ncol=2, loc="upper right")
+x.set_ylabel("requests / s"); x.set_ylim(0, (h0 + h1).max() * 1.35); x.legend(frameon=False, fontsize=8.5, ncol=2, loc="upper right")
 cap(x, f"The load: Qwen-Bailian coder trace, one session in four, minutes 52-82. {len(win)} requests "
        f"({len(win) / (T - F):.2f} /s), {len(later)} with earlier KV. {a.bin_s:g}-s bins.")
 

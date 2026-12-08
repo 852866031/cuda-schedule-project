@@ -1414,3 +1414,116 @@ RAM; the host-RAM pool may be raised to 256 GiB and host RAM must not limit the 
    (46 % / 4 % / 0 %) at the faster links, because here the earlier KV is often 5-13 thousand tokens while
    the new part is a few hundred, so prefill is short.
 6. Fewer than 10 % of the early loads wait for room in a 20 GiB pool.
+
+**Outcome (run `base`, Dec 8 2026, started 07:02:44 UTC; measured 30 minutes 07:12:47-07:42:47; the last
+answers finished 07:49:32).** One run, not repeated. Files: `results/d14/base.jsonl` (one line per request),
+`base_<engine>.csv` (samplers, 0.5 s), `base_*_metrics_{before,after}.txt`, `base_summary.json`;
+figure `results/fig_d14_1p3d.png` (`scripts/fig_d14.py`). The engines and the LMCache server were the ones
+used two minutes earlier for a 120-request smoke test of the whole setup (the first 120 warm-up requests);
+they were not restarted. Stopped after the run; GPUs back at 0 MiB.
+
+What was run: 3,725 requests sent (859 warm-up, 2,866 measured), none failed, every answer has exactly
+the trace's output length. The LMCache server stayed up. Host RAM available never under 51.0 GiB with the
+256 GiB pool fully pinned. GPU memory in use on each decode GPU was 38.3-38.4 GiB from start to end: the
+baseline holds its whole KV pool all the time.
+
+Taken apart, measured 30 minutes:
+
+| | decode 0 | decode 1 | decode 2 | sum |
+|---|---|---|---|---|
+| requests | 915 | 1,041 | 910 | 2,866 |
+| KV pool held by the baseline, GiB | 20 | 20 | 20 | 60 |
+| in use, mean, from the request log, GiB | 11.7 | 14.2 | 6.4 | 32.2 |
+| in use, mean, vLLM's gauge x pool, GiB | 11.7 | 14.1 | 6.4 | 32.1 |
+| in use, mean, first 900 s / last 900 s (gauge), GiB | 9.0 / 14.3 | 9.9 / 18.2 | 4.2 / 8.7 | 23.1 / 41.2 |
+| share of the time at the 20 GiB pool | 12.0 % | 26.5 % | 0.4 % | |
+| requests waiting in the engine, max | 17 | 66 | 7 | |
+| prefill's answer -> first token, p50 / p90 / max, s | 0.32 / 17.5 / 40.6 | 0.46 / 98.2 / 211.8 | 0.26 / 0.41 / 8.1 | |
+| requests with that time over 2 s | 152 | 478 | 15 | 645 |
+| decode time per output token, median, ms | 24.6 | 31.9 | 19.9 | |
+| JIT simulated, mean, PCIe 3.0, GiB | 11.8 | 14.3 | 6.5 | 32.6 |
+
+- The two "in use" lines agree within 0.1 GiB per engine, so the line computed from the request log
+  (prompt tokens growing to prompt + output tokens between the first and the last token) is what vLLM
+  itself counts as used blocks.
+- Decode 1 was at its pool from about 780 s and without interruption from about 1,110 s to the end, with
+  a queue that kept growing (66 waiting at most). Decode 0 was at its pool from about 960 s to 1,470 s
+  and recovered. Decode 2 touched 20 GiB once, around 1,520 s. 80 of the 2,866 requests were sent more
+  than 1 s after their trace time because their parent request had not finished (p99 41 s late).
+  Why decode 1 fell behind [inference from the numbers above, not tested]: its requests needed 908,112
+  output tokens in 1,800 s = 504 tokens/s; at the pool limit it ran 14 requests on average at
+  31.9 ms per token = about 440 tokens/s.
+- Decode reported 95.1 % of all prompt tokens as cached (from LMCache or its own prefix cache).
+- Simulated from this log (`sim_jit.lines`, each engine's 20 GiB pool as a hard limit): "JIT simulated"
+  is 0.33 / 0.35 / 0.36 GiB above "in use" for the three engines together at PCIe 3.0 / 4.0 / 5.0,
+  mean 32.6 GiB against the 60 GiB the baseline holds: 27.4 GiB (46 %) less on average; about 37 GiB less in
+  the first 900 s and about 18 GiB less in the last 900 s. An engine at its pool limit saves nothing: of the
+  1,349 early loads, 147 waited for room (median 24 s) and 158 were not done early at all because there
+  was no room until their request started decoding.
+- Late turns. A turn counts as having earlier KV if prefill reported at least one 256-token chunk of its
+  seen prefix as cached (1,357 of the 2,866). The time prefill took for them: p10 76, p50 244,
+  p90 1,019 ms; the earlier KV: p10 0.07, p50 0.74, p90 1.65 GiB.
+
+  | link | load of the earlier KV, p50 / p90, ms | late turns | late by p50 / p90 / max, ms |
+  |---|---|---|---|
+  | PCIe 3.0, 11.5 GiB/s (measured on this machine) | 109 / 203 | 254 (18.7 %) | 89 / 137 / 154 |
+  | PCIe 4.0, 23 GiB/s (assumed, 2x) | 77 / 131 | 168 (12.4 %) | 45 / 66 / 73 |
+  | PCIe 5.0, 46 GiB/s (assumed, 4x) | 61 / 95 | 112 (8.3 %) | 20 / 33 / 35 |
+
+  Only the 1,053 turns whose decode started within 2 s of prefill's answer (no queue on decode):
+  214 (20.3 %), 144 (13.7 %), 95 (9.0 %). First 900 s only (677 turns): 17.9 %, 11.5 %, 7.7 %.
+  The fixed part of a load (34 ms) and the 15 ms per GiB that do not depend on the link are from D10.
+- Host RAM did limit reuse, at 256 GiB. Of the input tokens in the measured window, 61.0 % are a prefix
+  that an earlier replayed request already had; prefill reported 85.2 % of those as cached and computed
+  the other 14.8 % again (1.48 million tokens, 204 GiB of KV; 19 % of the 7.88 million tokens prefill
+  computed). By how long the prefix had been idle (later turns whose parent was replayed, time since the
+  parent finished):
+
+  | idle | turns | seen-prefix tokens reused by prefill |
+  |---|---|---|
+  | under 60 s | 389 | 98.6 % |
+  | 60-300 s | 355 | 87.3 % |
+  | 300-480 s | 78 | 1.4 % |
+  | 480-900 s | 86 | 1.7 % |
+  | over 900 s | 46 | 3.8 % |
+  | prefix from another session, or parent not replayed | 696 | 92.6 % |
+
+  So the pool kept KV for about five minutes. LMCache's own counters: 42,882 chunks evicted (1,508 GiB
+  at 256 tokens per chunk) from the server's start to the end of the run, pool 94.8 % full. That is more
+  than the 1,217 GiB of distinct prompt KV counted before the run; the three decode engines also store
+  (11,670 store calls, against 6,758 from prefill; what they store was not checked). The 352 turns with
+  a seen prefix of at least 256 tokens of which under 90 % was reused are counted above as turns without
+  earlier KV; prefill took p50 556 ms for them. With a store that keeps KV longer there would be more
+  turns with earlier KV (at least the 210 idle for over 300 s) and less prefill work; whether those
+  turns would be late was not measured.
+
+Predictions against the outcome:
+1. Right: no failed request, server up.
+2. The sum is right (32.2 GiB, predicted 29, range 22-36); per engine 11.7 / 14.2 / 6.4 against 9.6 /
+   12.8 / 6.9. Decode 1 reached its pool and queued: right, and far more than the offline estimate
+   (26.5 % of the time against 12.1 %), because decode is slower under load than the 20 ms per token
+   assumed. "Decode 2 never": wrong (0.4 % of the time). Not predicted: decode 0 at its pool for 12 % of
+   the time.
+3. Right: 95.1 %.
+4. Right: 0.10-0.12 GiB per engine. "About half of 60 GiB": 32.6 GiB, 54 %.
+5. Wrong at PCIe 3.0 (18.7 %, predicted 40-65 %) and at PCIe 4.0 (12.4 %, predicted 15-35 %); right at
+   PCIe 5.0 (8.3 %, predicted 5-20 %). Prefill took longer for these turns than I assumed (p50 244 ms,
+   I assumed 100-150 ms). By tokens prefill had to compute: 0-300 tokens p50 47 ms / p90 561 ms; 300-1,000
+   137 / 649; 1,000-3,000 214 / 830; 3,000-8,000 478 / 865; over 8,000 976 / 1,511. The p90 values at
+   small sizes are waiting behind other requests on the one prefill engine [inference; not separated
+   from the time prefill spends storing KV in LMCache].
+6. Wrong: 147 of 1,349 early loads waited for room (10.9 %), and 158 more (11.7 %) found no room at all;
+   both come from the engines at their pool limit.
+
+What this run supports, on this machine and this load:
+- With sessions fixed to a decode engine and 20 GiB pools, the baseline holds 60 GiB of decode GPU
+  memory for KV and uses 32.2 GiB of it on average; loading just in time would hold 32.6 GiB in
+  simulation. The unused part is not where it is needed: in the last 900 s decode 1 was full with a
+  growing queue while decode 2 used 8.7 of its 20 GiB.
+- With just-in-time loading at the link speed measured here, 19 % of the turns with earlier KV would
+  start decoding late, by 89 ms at the median and 154 ms at most; 12 % and 8 % at two and four times
+  the link speed (assumed, not measured).
+Not shown by this run: any measured just-in-time arm (all of it is simulation from the baseline's log,
+open loop: a late turn delays nothing after it and a load slows nothing); a second run of the baseline;
+a host-RAM store large enough to keep every reusable prefix; lmcache 0.5.9 or its `save_unfull_chunk`
+option, which crashed here.
