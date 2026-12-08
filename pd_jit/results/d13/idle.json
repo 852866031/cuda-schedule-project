@@ -1,0 +1,209 @@
+{
+ "when": "2026-12-08 04:02:59",
+ "args": {
+  "out": "results/d13/idle.json",
+  "dst": 1,
+  "src": 0,
+  "gib": 2.0,
+  "suite": true,
+  "busy": false,
+  "scale": 1.0
+ },
+ "suite": {
+  "host memcpy, ordinary -> ordinary, 1 thread": {
+   "gib_per_s": [
+    4.82,
+    4.8,
+    4.79,
+    4.81,
+    4.81
+   ],
+   "median": 4.81
+  },
+  "host memcpy, /dev/shm -> ordinary, 1 thread": {
+   "gib_per_s": [
+    4.85,
+    4.88,
+    4.88,
+    4.85,
+    4.87
+   ],
+   "median": 4.87
+  },
+  "host->GPU one copy, pageable host RAM": {
+   "gib_per_s": [
+    4.35,
+    4.41,
+    4.46,
+    4.44,
+    4.41
+   ],
+   "median": 4.41
+  },
+  "host->GPU one copy, pinned (cudaHostAlloc)": {
+   "gib_per_s": [
+    11.5,
+    11.5,
+    11.5,
+    11.5,
+    11.5
+   ],
+   "median": 11.5
+  },
+  "host->GPU one copy, /dev/shm registered": {
+   "gib_per_s": [
+    11.18,
+    11.5,
+    11.5,
+    11.5,
+    11.5
+   ],
+   "median": 11.5
+  },
+  "host->GPU 1 MiB pieces, /dev/shm registered": {
+   "gib_per_s": [
+    11.42,
+    11.42,
+    11.42,
+    11.42,
+    11.42
+   ],
+   "median": 11.42
+  },
+  "host->GPU 64 KiB pieces, /dev/shm registered": {
+   "gib_per_s": [
+    10.71,
+    10.86,
+    11.01,
+    11.17,
+    11.33
+   ],
+   "median": 11.01
+  },
+  "host->GPU 64 KiB pieces, pinned (cudaHostAlloc)": {
+   "gib_per_s": [
+    10.42,
+    10.56,
+    10.71,
+    10.87,
+    11.03
+   ],
+   "median": 10.71
+  },
+  "GPU->host one copy, pinned (cudaHostAlloc)": {
+   "gib_per_s": [
+    12.22,
+    12.28,
+    12.29,
+    12.29,
+    12.29
+   ],
+   "median": 12.29
+  },
+  "GPU->host one copy, /dev/shm registered": {
+   "gib_per_s": [
+    12.22,
+    12.24,
+    12.28,
+    12.28,
+    12.28
+   ],
+   "median": 12.28
+  },
+  "GPU->host 64 KiB pieces, /dev/shm registered": {
+   "gib_per_s": [
+    10.97,
+    11.24,
+    11.34,
+    11.49,
+    11.68
+   ],
+   "median": 11.34
+  },
+  "GPU->GPU one copy": {
+   "gib_per_s": [
+    4.77,
+    256.02,
+    258.45,
+    258.88,
+    257.98
+   ],
+   "median": 257.98
+  },
+  "GPU->GPU 64 KiB pieces (same batched call)": {
+   "gib_per_s": [
+    52.01,
+    58.71,
+    63.9,
+    63.77,
+    63.89
+   ],
+   "median": 63.77
+  }
+ },
+ "phases": [
+  {
+   "name": "none",
+   "t0": 1796702597.933935,
+   "t1": 1796702612.9341128,
+   "copies": 0
+  },
+  {
+   "name": "h2d_64k",
+   "t0": 1796702612.9346864,
+   "t1": 1796702628.0615313,
+   "copies": 82,
+   "median": 10.89,
+   "p5": 10.18,
+   "p95": 11.37,
+   "min": 10.18,
+   "max": 11.37
+  },
+  {
+   "name": "none",
+   "t0": 1796702628.062111,
+   "t1": 1796702633.0622258,
+   "copies": 0
+  },
+  {
+   "name": "p2p_one",
+   "t0": 1796702633.0630007,
+   "t1": 1796702648.067704,
+   "copies": 1868,
+   "median": 249.4,
+   "p5": 248.21,
+   "p95": 250.29,
+   "min": 243.91,
+   "max": 251.06
+  },
+  {
+   "name": "none",
+   "t0": 1796702648.0687757,
+   "t1": 1796702653.068916,
+   "copies": 0
+  },
+  {
+   "name": "d2h_64k",
+   "t0": 1796702653.0694413,
+   "t1": 1796702668.0765457,
+   "copies": 87,
+   "median": 11.67,
+   "p5": 10.96,
+   "p95": 12.16,
+   "min": 10.41,
+   "max": 12.16
+  },
+  {
+   "name": "h2d_one",
+   "t0": 1796702668.077196,
+   "t1": 1796702678.1644616,
+   "copies": 58,
+   "median": 11.5,
+   "p5": 11.5,
+   "p95": 11.5,
+   "min": 11.5,
+   "max": 11.5
+  }
+ ],
+ "cudaHostRegister_rc": 0
+}

@@ -4,3 +4,7 @@
 .venv-lmc/
 .venv-vllm018/
 output/
+# pd_jit: local environment, third-party sources, engine logs
+pd_jit/.venv/
+pd_jit/third_party/
+pd_jit/logs/

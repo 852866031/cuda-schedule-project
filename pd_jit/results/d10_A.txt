@@ -1,0 +1,5 @@
+done: 924 ok, 0 errors, 551 s
+/home/jiaxuan_chen/cuda-schedule-project/pd_jit/results/d10_A.jsonl: 924 ok, 0 errors, 535 s, 1.73 req/s, prompt tokens median 6016 max 7936
+  TTFT              p50     0.35  p90     1.54  p99     2.82  max     3.19 s
+  gap               p50   147.64  p90  1221.11  p99  2586.69  max  2990.92 ms
+  TPOT incl. queue  p50    23.56  p90    37.68  p99    42.95  max    44.06 ms

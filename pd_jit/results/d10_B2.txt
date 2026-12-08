@@ -1,0 +1,6 @@
+done: 923 ok, 1 errors, 554 s
+/home/jiaxuan_chen/cuda-schedule-project/pd_jit/results/d10_B2.jsonl: 923 ok, 1 errors, 538 s, 1.72 req/s, prompt tokens median 6016 max 7936
+  TTFT              p50     0.41  p90     2.61  p99     3.49  max     3.85 s
+  gap               p50   216.86  p90  2347.32  p99  3215.76  max  3628.68 ms
+  TPOT incl. queue  p50    29.93  p90    41.44  p99    44.39  max    45.43 ms
+  error: ClientOSError: [Errno 104] Connection reset by peer
