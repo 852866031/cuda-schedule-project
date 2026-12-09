@@ -64,9 +64,9 @@ def pie(ax, r, title):
     for i, k in enumerate(ORDER):
         y = 0.92 - 0.45 * i; v = r[k]; gone = v < 0.5
         ax.add_patch(plt.Rectangle((1.5, y - 0.07), 0.13, 0.13, color=COL[k] if not gone else "#e3e5e8", lw=0))
-        ax.text(1.74, y, f"{NUM[k]}  {v:.0f} ms" + ("" if gone else f"  ({v / r['total'] * 100:.0f} %)"), ha="left", va="center", fontsize=10.5, weight="bold", color=INK if not gone else "#9aa0a8")
-        ax.text(1.74, y - 0.19, NAME[k], ha="left", va="center", fontsize=9, color=INK2 if not gone else "#9aa0a8")
-    ax.set_xlim(-1.2, 4.75); ax.set_ylim(-1.22, 1.22)
+        ax.text(1.74, y, f"{NUM[k]}  {NAME[k]}", ha="left", va="center", fontsize=9.5, weight="bold", color=INK if not gone else "#9aa0a8")
+        ax.text(1.98, y - 0.19, f"{v:.0f} ms" + ("" if gone else f"  ({v / r['total'] * 100:.0f} %)"), ha="left", va="center", fontsize=9.5, color=INK2 if not gone else "#9aa0a8")
+    ax.set_xlim(-1.2, 5.1); ax.set_ylim(-1.22, 1.22)
     ax.text(-1.15, 1.62, title, ha="left", va="center", fontsize=11.5, weight="bold", color=INK)
     ax.text(-1.15, 1.4, "One request as the decode engine (vLLM) sees it, mean per request; \u2460\u2013\u2464 in time order, each says who waits for whom.",
             ha="left", va="center", fontsize=8.5, color=INK2)
@@ -76,7 +76,7 @@ runs = {t: run(t) for t in ("e033_off", "f033_lookup", "f033_promote", "f033_sto
 for t, r in runs.items(): print(t, {k: round(v, 1) for k, v in r.items()})
 for i, (tag, title) in enumerate((("e033_off", "Before: where a request's wait on the decode engine goes"), ("f033_lookup", "After fix 1: the scheduler waits for the lookup answer"),
                                   ("f033_promote", "After fix 2: scheduled as soon as the load is seen done"))):
-    fig, ax = plt.subplots(figsize=(9.2, 3.8)); pie(ax, runs[tag], title)
+    fig, ax = plt.subplots(figsize=(9.7, 3.8)); pie(ax, runs[tag], title)
     fig.savefig(f"{a.out_prefix}_{i}.png", dpi=150, bbox_inches="tight"); plt.close(fig)
 fig, axs = plt.subplots(1, 2, figsize=(7.6, 3.9))
 for ax, tag, title in zip(axs, ("f033_promote", "f033_store"), ("Before fix 3", "After fix 3: decode waits for prefill's store")):
