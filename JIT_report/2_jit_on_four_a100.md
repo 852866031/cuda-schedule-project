@@ -43,8 +43,9 @@ Where each statement comes from is marked:
 One RTX 5090 ran the decode side only: a decode engine (Llama-3-8B, vLLM 0.30.0 under kvcached), with every
 prompt's KV coming from host RAM in place of a prefill GPU. The load was constructed: 32 sessions, a
 6,144-token context plus 128 new tokens per request, 128 output tokens, the request rate changed in steps.
-kvcached moved the engine's KV limit while it served, at no measurable cost against restarting the engine at
-each limit.
+Stock vLLM allocates its whole KV pool at start, so the part not in use is still held. kvcached moved the
+engine's KV limit while it served and released the rest, at no measurable cost against restarting the engine
+at each limit.
 
 The definition that came out of it:
 
@@ -54,8 +55,8 @@ The definition that came out of it:
 
 - **Just enough:** the decode GPU holds memory for the KV being decoded plus a margin, not a pool sized for
   the worst case.
-- **Just in time:** between turns a session's KV is in host RAM; it is loaded when the next turn arrives,
-  early enough that decode does not wait.
+- **Just in time:** between turns a session's KV is in host RAM. When the next turn reaches the router,
+  decode starts loading it while prefill computes the new part, so decode does not wait.
 
 The claim is that both can be had without slowing decode.
 
@@ -132,15 +133,15 @@ from it [D15].
 
 ### 6.1 Method
 
-The baseline was run once on 1P3D for the 30 minutes of the public trace [D14]. The just-in-time just-enough
-line is simulated from that run's request log [sim].
+The baseline was run once on 1P3D for the 30 minutes of the public trace [D14]. Just-in-time just-enough is
+SIMULATED from that run's request log [sim]; no engine ran under it.
 
-![How the limit is simulated](figures/10_jit_limit_method.png)
+![SIMULATED just-in-time just-enough limit](figures/10_jit_limit_method.png)
 
-- **Held by the baseline:** each decode engine's 20 GiB KV pool, allocated at start.
-- **In use:** the KV of the requests being decoded. No policy can hold less.
-- **Just-in-time just-enough:** a limit that follows the predicted need. A prompt counts from the moment its
-  request reaches prefill. The limit is the need plus 15 %, raised at once and lowered after 3 s.
+- **Held by the baseline (measured):** each decode engine's 20 GiB KV pool, allocated at start.
+- **In use (measured):** the KV of the requests being decoded. No policy can hold less.
+- **Just-in-time just-enough (SIMULATED):** a limit that follows the predicted need. A prompt counts from the
+  moment its request reaches prefill. The limit is the need plus 15 %, raised at once and lowered after 3 s.
 
 ### 6.2 Result
 
@@ -151,7 +152,7 @@ line is simulated from that run's request log [sim].
 | requests | 915 | 1,041 | 910 | 2,866 |
 | held by the baseline, GiB | 20 | 20 | 20 | 60 |
 | in use, mean, GiB | 11.7 | 14.2 | 6.4 | 32.2 |
-| just-in-time just-enough limit (simulated), mean, GiB | 13.8 | 15.9 | 8.6 | 38.4 |
+| just-in-time just-enough limit (SIMULATED), mean, GiB | 13.8 | 15.9 | 8.6 | 38.4 |
 | share of the time in use is at the 20 GiB pool | 12.0 % | 26.5 % | 0.4 % | |
 | requests waiting in the engine, most | 17 | 66 | 7 | |
 
@@ -200,7 +201,8 @@ missing at the next turn is loaded from host RAM when the turn reaches decode.
 The load of C and D is a one-token request to decode (the dashed line in the 1P1D diagram), because vLLM has
 no call that loads KV without a request.
 
-The number reported is the time per output token (TPOT), counted from prefill's answer.
+The number reported is the time per output token: TPOT = (last token − prefill's answer) / (output
+tokens − 1). The wait on decode before its first token (queue, load from host RAM) is inside it.
 
 ### 7.3 Result on the constructed load
 
@@ -227,6 +229,10 @@ requests; the red line is the KV pool decode was given; the shaded area is the K
 
 "Request sent to first token" is what a client sees and includes prefill. Its 90th percentile is set by
 the first turns of sessions, where prefill computes 4,096 new tokens.
+
+"Prefill's answer to decode's first token" is part of TPOT and is not drawn on its own. Every answer has
+256 tokens, so this wait is spread over 255: at 0.33 /s it is 135 ms (A) to 158 ms (D) on average over all
+measured requests, 0.5 to 0.6 ms of the 20 ms.
 
 1. **Cutting the pool does not change what a client sees.** TPOT of B is 0.3 % (0.17 /s) and 0.8 %
    (0.33 /s) above A. The time from sending a request to its first token is the same in A and B (228 and
@@ -263,53 +269,39 @@ not repeated here, because the load path has changed since.
 
 ### 7.5 What had to be worked around in vLLM and LMCache
 
-Arm D was first slower than B by about 1 %. Taking a request's time on decode apart showed that most of
-the wait before its first scheduling was not the copy: of 153 ms on average, the copy itself was about
-14 ms by the LMCache server's timers [D15]. (As the engine sees it the copy takes about 55 ms; where the
-other 40 ms go is not known.) Three changes were made on the decode engine, one at a time,
-on the same load (constructed, 0.33 /s, 20 GiB pool, no early load):
+Measured on decode: the time from a request's arrival to its first scheduling, mean of 338 requests
+(constructed load, 0.33 new sessions/s, 20 GiB pool, no early load) [D15]. The copy is timed by the LMCache
+server; the other parts by timers added to the engine.
 
-![Decode-side wait, before and after the three changes](../pd_jit/results/fig_d15_stages.png)
+**Before: the copy itself is 15 of 153 ms.**
 
-| | before | 1: wait for the lookup | 2: schedule when the copy is seen finished | 3: wait for prefill's store |
-|---|---|---|---|---|
-| request arrives at decode to first scheduling, mean, ms | 153 | 113 | 78 | 74 |
-| of which the lookup, ms | 43 | 3.8 | 4.7 | 7.1 |
-| requests that compute 1,024 or more prompt tokens on decode (of 338) | 50 | 50 | 53 | 0 |
-| longest scheduler step, ms | 165 | 163 | 186 | 31 |
-| TPOT, ms | 21.61 | 21.52 | 21.37 | 20.19 |
+<img src="../pd_jit/results/fig_d15_pie_0.png" width="70%" alt="Before the changes">
 
-What each one works around, and the others that remain:
+**Problem 1: the lookup answer is polled once per scheduler step** (a step is about 19 ms), so the lookup
+costs 43 ms. Change 1 waits for the answer for up to 5 ms: 43 → 4 ms.
 
-1. **The lookup result is polled once per scheduler step.** A step is about 19 ms under this load and two
-   polls come back empty, so the lookup cost 43 ms. Change 1 waits up to 5 ms inside the call; the lookup
-   then takes 3.8 ms. LMCache finds KV by hashing the prompt's 256-token chunks; it has no notion of a
-   session.
-2. **A finished copy is usable only two steps later,** because the engine keeps two steps in flight and
-   waits for a worker's report. Change 2 lets the scheduler take the request in the first pass that sees
-   the copy finished.
-3. **Prefill's store is asynchronous.** Its answer can reach the router before the second half of a
-   4,096-token prompt is in host RAM; decode then computes 2,048 tokens itself, in one long step that holds
-   up every request being decoded. Change 3 has decode ask again for up to 200 ms. This is the change that
-   moved TPOT (−5.5 %).
-4. **No load without a request.** The connector loads only into blocks the scheduler has allocated for a
-   request, and vLLM rejects a request for zero output tokens. The early load is a one-token request: it
-   queues, runs a forward pass and returns a token nobody needs. Of its 124 ms at the median, the lookup is
-   3 ms, lookup to first scheduling 57 ms and the forward pass 38 ms; the rest is between the load tool and
-   the engine.
-5. **A loaded block is not held.** After the one-token request ends, its KV can be dropped again before the
-   turn arrives.
-6. **The KV of generated tokens is not stored.** The previous answer's KV is computed again by prefill with
-   the next turn.
-7. **Only full 256-token chunks are stored.** A prompt's last partial chunk is computed by decode.
-8. **A full hit still goes through the copy path.** 233 of the 275 one-token requests at 0.33 /s loaded 15
-   tokens or fewer because the KV was still on the GPU, and each still paid about 55 ms. Not fixed.
-9. **The KV pool cannot be changed while serving** (section 7.1).
-10. **Version lock.** The latest lmcache (0.5.9) crashes with vLLM 0.30.0's torch on this machine; 0.5.5 is
-    used [D14].
+<img src="../pd_jit/results/fig_d15_pie_1.png" width="70%" alt="After change 1">
 
-LMCache's own option that submits the lookup when the request enters the queue (`eager_prefetch`) was
-tried and changed nothing: queue time 148.0 against 149.3 ms [D15].
+**Problem 2: a finished copy is scheduled only two steps later** (42 ms). Change 2 schedules the request as
+soon as the copy is seen finished: 42 → 0 ms.
+
+<img src="../pd_jit/results/fig_d15_pie_2.png" width="70%" alt="After change 2">
+
+**Problem 3: prefill's answer can come before its KV is in host RAM.** Decode then computes the prompt
+again, in one long step that holds up every request being decoded. Change 3 has decode ask again for up to
+200 ms: 53 → 0 requests of 338, longest scheduler step 186 → 31 ms, TPOT 21.37 → 20.19 ms (−5.5 %).
+
+<img src="../pd_jit/results/fig_d15_pie_3.png" width="70%" alt="Change 3">
+
+**What is left:** 74 ms after the three changes, of which 45 ms are between the end of the copy and the
+engine seeing it. Not explained yet.
+
+Worked around, not fixed:
+
+- **No load without a request.** The early load is a request for one output token (section 7.2).
+- **KV loaded early is not held** until the turn arrives.
+- **Only full 256-token chunks of the prompt are stored;** the previous answer's KV is computed again.
+- **The KV pool cannot be changed while serving** (section 7.1).
 
 ## 8. What is missing for just-in-time loading to run as intended
 

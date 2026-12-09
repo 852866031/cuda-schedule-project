@@ -28,7 +28,7 @@ ARMS = [("A", "#4d4d4d"), ("B", "#257de0"), ("C", "#f47230"), ("D", "#1a9a58")]
 RUNS = {"0.17": dict(A="g017_A", B="g017_B", C="g017_C", D="g017_D"),
         "0.33": dict(A="f033_store", B="g033_B", C="g033_C", D="g033_D")}
 STATS = [("mean", "mean"), ("p50", "median"), ("p90", "90th pct")]
-COLS = [("tpot", "0.17"), ("tpot", "0.33"), ("gap", "0.17"), ("gap", "0.33")]
+COLS = [("tpot", "0.17"), ("tpot", "0.33")]      # the wait for decode's first token ("gap") is inside TPOT and no longer drawn
 INK, INK2, GRID = "#191919", "#666666", "#e6e6e6"
 
 
@@ -42,7 +42,7 @@ def load(tag):
 
 D = {(rate, arm): load(tag) for rate, m in RUNS.items() for arm, tag in m.items()}
 plt.rcParams.update({"font.size": 10, "axes.edgecolor": INK2, "axes.labelcolor": INK, "xtick.color": INK2, "ytick.color": INK2})
-fig, axs = plt.subplots(1, 4, figsize=(16.5, 4.3), gridspec_kw={"wspace": 0.22})
+fig, axs = plt.subplots(1, len(COLS), figsize=(4.4 * len(COLS), 4.3), gridspec_kw={"wspace": 0.22})
 W = 0.2
 for ci, (metric, rate) in enumerate(COLS):
     x = axs[ci]; top = 0
@@ -61,10 +61,10 @@ for ci, (metric, rate) in enumerate(COLS):
     x.set_title(f"{what}\n{rate} new sessions /s; pool of B, C, D: {D[(rate, 'B')]['pool']:.1f} GiB", loc="left", fontsize=9.3, color=INK)
 
 lab = {"A": "A: decode's KV pool is 20 GiB", "B": "B: pool = peak KV in use of A + 15 %", "C": "C: pool of B + early load by an oracle",
-       "D": "D: pool of B + early load sent when the turn reaches prefill (PCIe 3.0)"}
-fig.legend([plt.Rectangle((0, 0), 1, 1, color=c) for _, c in ARMS], [lab[k] for k, _ in ARMS], frameon=False, fontsize=9.3, ncol=4,
-           loc="upper left", bbox_to_anchor=(0.118, 1.17))
-fig.text(0.125, 1.18, "D15, constructed load, 1 prefill + 1 decode engine (Qwen3-8B, A100 40 GB): arms A-D as mean, median and 90th percentile over the measured requests",
+       "D": "D: pool of B + early load when the turn reaches prefill"}
+fig.legend([plt.Rectangle((0, 0), 1, 1, color=c) for _, c in ARMS], [lab[k] for k, _ in ARMS], frameon=False, fontsize=9.3, ncol=2,
+           loc="upper left", bbox_to_anchor=(0.105, 1.2))
+fig.text(0.125, 1.21, "D15, constructed load, 1 prefill + 1 decode engine (Qwen3-8B, A100 40 GB):\narms A-D as mean, median and 90th percentile over the measured requests",
          fontsize=11.5, color=INK, ha="left", va="bottom")
 fig.savefig(a.out, dpi=130, bbox_inches="tight")
 print("wrote", a.out)
