@@ -69,7 +69,7 @@ def pie(ax, r, title):
         if not gone: ax.text(6.4, y, f"{v / r['total'] * 100:.0f} %", ha="right", va="center", fontsize=9.5, color=INK2)
     ax.set_xlim(-1.2, 6.45); ax.set_ylim(-1.22, 1.22)
     ax.text(-1.15, 1.62, title, ha="left", va="center", fontsize=11.5, weight="bold", color=INK)
-    ax.text(-1.15, 1.4, "One request as the decode engine (vLLM) sees it, mean per request; \u2460\u2013\u2464 in time order, each says who waits for whom.",
+    ax.text(-1.15, 1.4, "One request as the decode engine (vLLM) sees it, mean per request; \u2460\u2013\u2464 in time order (\u2462 happens inside \u2463), each says who waits for whom.",
             ha="left", va="center", fontsize=8.5, color=INK2)
 
 

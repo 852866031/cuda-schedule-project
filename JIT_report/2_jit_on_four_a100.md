@@ -271,7 +271,7 @@ not repeated here, because the load path has changed since.
 
 The pies show one request as the decode engine (vLLM) sees it: from its arrival at the engine to its first
 scheduling, mean of the requests in the measured 120 s (constructed load, 0.33 new sessions/s, 20 GiB pool,
-no early load) [D15]. The five parts are in time order and each says who waits for whom. ①, ②, ④, ⑤ are
+no early load) [D15]. The five parts are in time order (③ happens inside ④) and each says who waits for whom. ①, ②, ④, ⑤ are
 timers added to the engine's scheduler and worker; ③ is the LMCache server's own copy timer. ④ is the time
 from handing the load to LMCache until the engine sees it finished, minus ③: the request to the server, the
 server finding the chunks, its reply, and the engine noticing the reply at its next pass.
