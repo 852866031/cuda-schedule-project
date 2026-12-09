@@ -274,17 +274,21 @@ scheduling, mean of the requests in the measured 120 s (constructed load, 0.33 n
 no early load) [D15]. The five parts are in time order and each says who waits for whom. ①, ②, ④, ⑤ are
 timers added to the engine's scheduler and worker; ③ is the LMCache server's own copy timer.
 
-**Before: the copy itself (③) is 15 of 153 ms.**
+Stock, this wait is 153 ms, and 43 ms of it are ①: the scheduler looks for LMCache's lookup answer once
+per step. In every run shown here the scheduler waits for that answer for up to 5 ms instead (① = 4 ms).
+That blocks the scheduler, so it is a setting of these runs and not a fix. The pies start from there.
+
+**Before the fixes: the copy itself (③) is 15 of 113 ms.**
 
 <img src="../pd_jit/results/fig_d15_pie_0.png" width="100%" alt="Before the fixes">
 
-**Problem 1 (⑤).** After the load is reported done, the request waits two more steps to be scheduled: 42 ms.
+**Problem 1 (⑤).** After the load is reported done, the request is not taken by the next scheduler pass but
+by the one after it (205 of 205 requests): 41 ms.
 
-**Fix 1.** The request is scheduled as soon as the load is seen done: 42 → 0 ms.
+**Fix 1.** The request is scheduled in the first pass that sees the load done: ⑤ 41 → 0 ms. ④ is 49 → 55 ms
+because it now ends at that pass and no longer at the worker's report. Total 113 → 78 ms.
 
 <img src="../pd_jit/results/fig_d15_pie_1.png" width="100%" alt="After fix 1">
-
-*① is 5 ms here because this run also has the lookup wait listed under "Worked around, not fixed".*
 
 **Problem 2.** Prefill's answer can come before its KV is in host RAM. Decode then computes the prompt
 again, in one long step that holds up every request being decoded: 53 requests of 338.
@@ -309,9 +313,7 @@ not known. It needs time stamps inside the LMCache server.
 
 Worked around, not fixed:
 
-- **The lookup answer is looked for once per scheduler step** (①, 43 ms). In every run after the first pie
-  the scheduler waits for it for up to 5 ms instead (4 ms). That blocks the scheduler, so it is a setting of
-  these runs and not a fix.
+- **The lookup answer is looked for once per scheduler step** (①, above).
 - **No load without a request.** The early load is a request for one output token (section 7.2).
 - **KV loaded early is not held** until the turn arrives.
 - **Only full 256-token chunks of the prompt are stored;** the previous answer's KV is computed again.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """D15, decode's wait before a request is first scheduled (constructed load, 0.33 /s, 20 GiB pool, no early load),
-as one pie per step: before any change (e033_off), and after fix 1 (scheduled as soon as the load is seen done,
+as one pie per step: before the fixes (f033_lookup: only the lookup wait is on), and after fix 1 (scheduled as soon as the load is seen done,
 f033_promote); and for fix 2 (decode waits for prefill's store, f033_store) the share of requests that compute a
 large part of their prompt again on decode, before and after. No GPU run: everything is read from
 results/d15/<tag>_timed_*.jsonl (requests arriving in the 120 measured seconds; means per request) and
@@ -75,9 +75,9 @@ def pie(ax, r, title):
 
 runs = {t: run(t) for t in ("e033_off", "f033_lookup", "f033_promote", "f033_store")}
 for t, r in runs.items(): print(t, {k: round(v, 1) for k, v in r.items()})
-# The lookup wait (JIT_LOOKUP_WAIT_MS=5, part 1: 43 -> 4 ms) is on in every run after e033_off; it blocks the scheduler and
-# is not shown as a fix, so there is no pie for it.
-for i, (tag, title) in enumerate((("e033_off", "Before: where a request's wait on the decode engine goes"),
+# The lookup wait (JIT_LOOKUP_WAIT_MS=5, part 1: 43 -> 4 ms) is a setting of all runs drawn here, not a fix: it blocks the
+# scheduler. "Before" is therefore f033_lookup, so that before and after differ in one thing. Stock is e033_off (printed).
+for i, (tag, title) in enumerate((("f033_lookup", "Before the fixes: where a request's wait on the decode engine goes"),
                                   ("f033_promote", "After fix 1: scheduled as soon as the load is seen done"))):
     fig, ax = plt.subplots(figsize=(11.6, 3.7)); pie(ax, runs[tag], title)
     fig.savefig(f"{a.out_prefix}_{i}.png", dpi=150, bbox_inches="tight"); plt.close(fig)
