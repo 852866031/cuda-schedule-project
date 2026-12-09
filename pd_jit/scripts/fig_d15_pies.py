@@ -1,10 +1,10 @@
 #!/usr/bin/env python
-"""D15, decode's wait before a request is first scheduled, as one pie per step (constructed load, 0.33 /s, 20 GiB
-pool, no early load): before the changes, after change 1 (lookup answer awaited), after change 2 (scheduled when
-the copy is seen finished); and for change 3 the share of requests that compute a large part of their prompt on
-decode, before and after. No GPU run: everything is read from results/d15/<tag>_timed_*.jsonl (requests arriving
-in the 120 measured seconds; means per request) and <tag>_lmc_metrics_{before,after}.txt (the LMCache server's
-own copy timers, whole run).
+"""D15, decode's wait before a request is first scheduled (constructed load, 0.33 /s, 20 GiB pool, no early load),
+as one pie per step: before any change (e033_off), and after fix 1 (scheduled as soon as the load is seen done,
+f033_promote); and for fix 2 (decode waits for prefill's store, f033_store) the share of requests that compute a
+large part of their prompt again on decode, before and after. No GPU run: everything is read from
+results/d15/<tag>_timed_*.jsonl (requests arriving in the 120 measured seconds; means per request) and
+<tag>_lmc_metrics_{before,after}.txt (the LMCache server's own copy timers, whole run).
   fig_d15_pies.py [--dir ../results/d15] [--out-prefix ../results/fig_d15_pie]"""
 import argparse, glob, json, re
 import numpy as np
@@ -75,16 +75,18 @@ def pie(ax, r, title):
 
 runs = {t: run(t) for t in ("e033_off", "f033_lookup", "f033_promote", "f033_store")}
 for t, r in runs.items(): print(t, {k: round(v, 1) for k, v in r.items()})
-for i, (tag, title) in enumerate((("e033_off", "Before: where a request's wait on the decode engine goes"), ("f033_lookup", "After fix 1: the scheduler waits for the lookup answer"),
-                                  ("f033_promote", "After fix 2: scheduled as soon as the load is seen done"))):
+# The lookup wait (JIT_LOOKUP_WAIT_MS=5, part 1: 43 -> 4 ms) is on in every run after e033_off; it blocks the scheduler and
+# is not shown as a fix, so there is no pie for it.
+for i, (tag, title) in enumerate((("e033_off", "Before: where a request's wait on the decode engine goes"),
+                                  ("f033_promote", "After fix 1: scheduled as soon as the load is seen done"))):
     fig, ax = plt.subplots(figsize=(11.6, 3.7)); pie(ax, runs[tag], title)
     fig.savefig(f"{a.out_prefix}_{i}.png", dpi=150, bbox_inches="tight"); plt.close(fig)
 fig, axs = plt.subplots(1, 2, figsize=(7.6, 3.9))
-for ax, tag, title in zip(axs, ("f033_promote", "f033_store"), ("Before fix 3", "After fix 3: decode waits for prefill's store")):
+for ax, tag, title in zip(axs, ("f033_promote", "f033_store"), ("Before fix 2", "After fix 2: decode waits for prefill's store")):
     r = runs[tag]; b = r["big"]; n = r["nall"]
     ax.pie([b, n - b] if b else [n], colors=[COL["copy"], COL["hand"]] if b else [COL["hand"]], startangle=90, counterclock=False,
            wedgeprops=dict(width=0.42, edgecolor="white", linewidth=2))
     ax.text(0, 0.06, f"{b} of {n}", ha="center", va="center", fontsize=15, weight="bold", color=INK)
     ax.text(0, -0.2, "requests", ha="center", va="center", fontsize=8.5, color=INK2); ax.set_title(title, fontsize=10.5, weight="bold", color=INK)
 fig.suptitle("Requests that compute 1,024 or more prompt tokens again on decode (orange)", fontsize=10, color=INK2, y=0.04)
-fig.savefig(f"{a.out_prefix}_3.png", dpi=150, bbox_inches="tight"); print("wrote", a.out_prefix + "_0..3.png")
+fig.savefig(f"{a.out_prefix}_2.png", dpi=150, bbox_inches="tight"); print("wrote", a.out_prefix + "_0..2.png")

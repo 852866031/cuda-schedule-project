@@ -206,7 +206,7 @@ tokens − 1). The wait on decode before its first token (queue, load from host 
 
 ### 7.3 Result on the constructed load
 
-All runs below have the three fixes of section 7.5. In each, no request failed, decode preempted nothing
+All runs below have the two fixes and the lookup wait of section 7.5. In each, no request failed, decode preempted nothing
 and nothing was evicted from host RAM [D15].
 
 ![Constructed load, arms A–D](../pd_jit/results/fig_d15_arms.png)
@@ -259,7 +259,7 @@ measured requests, 0.5 to 0.6 ms of the 20 ms.
 
 ### 7.4 Result on the public trace
 
-*To be added when the runs finish:* arms A, B, C, D with the three fixes on two 120 s segments of the
+*To be added when the runs finish:* arms A, B, C, D with the fixes on two 120 s segments of the
 public trace as decode 2 of the 1P3D run saw it (trace time 1,080–1,200 s and 1,200–1,320 s; pools of B, C,
 D 10.9 and 15.5 GiB), as bars and over time, like the two figures above. The prediction is written in
 `pd_jit/PLAN.md` (D15, last entry).
@@ -278,36 +278,29 @@ timers added to the engine's scheduler and worker; ③ is the LMCache server's o
 
 <img src="../pd_jit/results/fig_d15_pie_0.png" width="100%" alt="Before the fixes">
 
-**Problem 1 (①).** The scheduler asks LMCache which KV it has and looks for the answer only once per
-scheduler step (about 19 ms): 43 ms.
+**Problem 1 (⑤).** After the load is reported done, the request waits two more steps to be scheduled: 42 ms.
 
-**Fix 1.** The scheduler waits for the answer, for up to 5 ms: 43 → 4 ms. The scheduler is blocked while it
-waits, once per arriving request; at this rate (1.67 requests/s) its step time did not change (mean 19.1 ms
-before and after, 90th percentile 22.2 and 22.3 ms). Higher rates were not measured.
+**Fix 1.** The request is scheduled as soon as the load is seen done: 42 → 0 ms.
 
 <img src="../pd_jit/results/fig_d15_pie_1.png" width="100%" alt="After fix 1">
 
-**Problem 2 (⑤).** After the load is reported done, the request waits two more steps to be scheduled: 41 ms.
+*① is 5 ms here because this run also has the lookup wait listed under "Worked around, not fixed".*
 
-**Fix 2.** The request is scheduled as soon as the load is seen done: 41 → 0 ms.
-
-<img src="../pd_jit/results/fig_d15_pie_2.png" width="100%" alt="After fix 2">
-
-**Problem 3.** Prefill's answer can come before its KV is in host RAM. Decode then computes the prompt
+**Problem 2.** Prefill's answer can come before its KV is in host RAM. Decode then computes the prompt
 again, in one long step that holds up every request being decoded: 53 requests of 338.
 
-**Fix 3.** Decode asks again for up to 200 ms: 53 → 0 requests, longest scheduler step 186 → 31 ms, TPOT
+**Fix 2.** Decode asks again for up to 200 ms: 53 → 0 requests, longest scheduler step 186 → 31 ms, TPOT
 21.37 → 20.19 ms (−5.5 %).
 
-<img src="../pd_jit/results/fig_d15_pie_3.png" width="70%" alt="Before and after fix 3">
+<img src="../pd_jit/results/fig_d15_pie_2.png" width="70%" alt="Before and after fix 2">
 
-**What is left:** 74 ms after the three fixes, of which 45 ms are ④: the engine waits that much longer for
+**What is left:** 74 ms after the two fixes, of which 45 ms are ④: the engine waits that much longer for
 LMCache's "load done" than the copy takes. Taken apart from the same logs (`scripts/d15_load_seen.py`):
 
 - **It does not depend on the size loaded.** Most loads are 0.07 GiB, 6 ms at the link's speed, and are seen
   finished 53–62 ms after the hand-over. Loads of 0.56 GiB take about 45 ms longer, which is the link's speed.
 - **It follows the scheduler's passes.** The scheduler looks once per pass, 21 ms apart. A 0.07 GiB load is
-  seen in the third pass after the hand-over (154 of 154 after fix 3), a 0.56 GiB load in the fifth (32 of 32).
+  seen in the third pass after the hand-over (154 of 154 after fix 2), a 0.56 GiB load in the fifth (32 of 32).
 - **It is not there when decode is idle.** With nothing else running, a 0.14 GiB load added 10 ms to a
   request (44 against 34 ms) [D15 smoke test].
 
@@ -316,6 +309,9 @@ not known. It needs time stamps inside the LMCache server.
 
 Worked around, not fixed:
 
+- **The lookup answer is looked for once per scheduler step** (①, 43 ms). In every run after the first pie
+  the scheduler waits for it for up to 5 ms instead (4 ms). That blocks the scheduler, so it is a setting of
+  these runs and not a fix.
 - **No load without a request.** The early load is a request for one output token (section 7.2).
 - **KV loaded early is not held** until the turn arrives.
 - **Only full 256-token chunks of the prompt are stored;** the previous answer's KV is computed again.
@@ -328,11 +324,11 @@ From the workarounds above. Each item is something the available software does n
 | missing | what it would replace | what is measured about it |
 |---|---|---|
 | A load call that takes a session's tokens, copies them into decode's GPU memory and holds them until the turn arrives, with no forward pass | the one-token request | the one-token request takes 99–124 ms under load; a load of the same KV with nothing else running is 31 ms + 103 ms per GiB [D15] |
-| A store that knows sessions: which KV belongs to a session, where it is, and that it is wanted until the session ends | a hash lookup per request, and least-recently-used eviction | lookup 3–4 ms per request after fix 1 [D15]; in the 1P3D run KV idle for more than 300 s was almost never still there (1–4 % reused) [D14] |
+| A store that knows sessions: which KV belongs to a session, where it is, and that it is wanted until the session ends | a hash lookup per request, and least-recently-used eviction | lookup 3–4 ms per request when the scheduler waits for it [D15]; in the 1P3D run KV idle for more than 300 s was almost never still there (1–4 % reused) [D14] |
 | A KV limit that can be changed while serving and works with a host-RAM store shared by all engines | one static pool per run | usable about 10 ms after the limit is raised, under kvcached with its own host-RAM tier [D5]; not available together with the shared store |
 | A signal from prefill to decode when a prompt's KV is in the store | polling for up to 200 ms | removes the recomputation on decode: TPOT −5.5 % [D15] |
 | KV of generated tokens and of partial chunks in the store | prefill computing the last answer again | 256 tokens per turn in the constructed load [D15] |
-| The scheduler taking a request as soon as its copy is done | two scheduler steps, about 40 ms | fix 2 [D15] |
+| The scheduler taking a request as soon as its copy is done | two scheduler steps, about 40 ms | fix 1 [D15] |
 
 The first three decide whether the idea can run as designed; the others are smaller.
 
@@ -374,7 +370,7 @@ Not shown:
 - A limit that moves while the engine serves. Question 1's limit moves every few seconds; question 2's pool
   is fixed per run and sized from that run's own peak.
 - The freed GPU memory used by a second workload.
-- The run-to-run spread of the runs with the three fixes; no arm was run twice.
+- The run-to-run spread of the runs with the fixes; no arm was run twice.
 - Rates above 0.33 new sessions/s with the fixes.
 - A second run of the 1P3D baseline.
 
