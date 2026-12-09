@@ -269,23 +269,24 @@ not repeated here, because the load path has changed since.
 
 ### 7.5 What had to be worked around in vLLM and LMCache
 
-Measured on decode: the time from a request's arrival to its first scheduling, mean of 338 requests
-(constructed load, 0.33 new sessions/s, 20 GiB pool, no early load) [D15]. The copy is timed by the LMCache
-server; the other parts by timers added to the engine.
+The pies show one request as the decode engine (vLLM) sees it: from its arrival at the engine to its first
+scheduling, mean of the requests in the measured 120 s (constructed load, 0.33 new sessions/s, 20 GiB pool,
+no early load) [D15]. The five parts are in time order and each says who waits for whom. ①, ②, ④, ⑤ are
+timers added to the engine's scheduler and worker; ③ is the LMCache server's own copy timer.
 
-**Before: the copy itself is 15 of 153 ms.**
+**Before: the copy itself (③) is 15 of 153 ms.**
 
-<img src="../pd_jit/results/fig_d15_pie_0.png" width="70%" alt="Before the changes">
+<img src="../pd_jit/results/fig_d15_pie_0.png" width="85%" alt="Before the changes">
 
-**Problem 1: the lookup answer is polled once per scheduler step** (a step is about 19 ms), so the lookup
-costs 43 ms. Change 1 waits for the answer for up to 5 ms: 43 → 4 ms.
+**Problem 1 (①): the scheduler asks LMCache which KV it has and looks for the answer once per scheduler
+step** (a step is about 19 ms). Change 1 waits for the answer for up to 5 ms: 43 → 4 ms.
 
-<img src="../pd_jit/results/fig_d15_pie_1.png" width="70%" alt="After change 1">
+<img src="../pd_jit/results/fig_d15_pie_1.png" width="85%" alt="After change 1">
 
-**Problem 2: a finished copy is scheduled only two steps later** (42 ms). Change 2 schedules the request as
-soon as the copy is seen finished: 42 → 0 ms.
+**Problem 2 (⑤): after the load is reported done, the request waits two more steps to be scheduled.**
+Change 2 schedules it as soon as the load is seen done: 42 → 0 ms.
 
-<img src="../pd_jit/results/fig_d15_pie_2.png" width="70%" alt="After change 2">
+<img src="../pd_jit/results/fig_d15_pie_2.png" width="85%" alt="After change 2">
 
 **Problem 3: prefill's answer can come before its KV is in host RAM.** Decode then computes the prompt
 again, in one long step that holds up every request being decoded. Change 3 has decode ask again for up to
@@ -293,8 +294,8 @@ again, in one long step that holds up every request being decoded. Change 3 has 
 
 <img src="../pd_jit/results/fig_d15_pie_3.png" width="70%" alt="Change 3">
 
-**What is left:** 74 ms after the three changes, of which 45 ms are between the end of the copy and the
-engine seeing it. Not explained yet.
+**What is left:** 74 ms after the three changes, of which 45 ms are ④: the engine waits that much longer for
+LMCache's "load done" than the copy takes. Whether this is before or after the copy is not known.
 
 Worked around, not fixed:
 

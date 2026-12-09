@@ -15,8 +15,13 @@ ap = argparse.ArgumentParser(); ap.add_argument("--dir", default="../results/d15
 a = ap.parse_args()
 INK, INK2 = "#191919", "#666666"
 COL = {"copy": "#f47230", "lookup": "#257de0", "hand": "#c4c9d1", "seen": "#00b894", "sched": "#9b6fd6"}
-NAME = {"copy": "the copy itself", "lookup": "waiting for the lookup answer", "hand": "handing the load to LMCache",
-        "seen": "copy finished, engine has not seen it yet", "sched": "copy reported, waiting to be scheduled"}
+# One request as the decode engine (vLLM) sees it, in time order. Each label names who the request is waiting for.
+# 3 is the LMCache server's own timer; 4 is the rest of submit -> reported done, before or after the copy (not known).
+ORDER = ("lookup", "hand", "copy", "seen", "sched")
+NUM = dict(zip(ORDER, "\u2460\u2461\u2462\u2463\u2464"))
+NAME = {"lookup": "scheduler waits for LMCache's lookup answer", "hand": "scheduler hands the load to LMCache",
+        "copy": "LMCache server copies the KV, host RAM \u2192 GPU", "seen": "engine waits for LMCache's \"load done\", beyond the copy",
+        "sched": "request waits for the scheduler to take it"}
 
 
 def metric(tag, when, name, sel):
@@ -47,23 +52,31 @@ def run(tag):
 
 
 def pie(ax, r, title):
-    keys = [k for k in ("copy", "lookup", "hand", "seen", "sched") if r[k] >= 0.5]
+    """ring on the left (slices in time order, clockwise from the top), the list of the five parts on the right"""
+    keys = [k for k in ORDER if r[k] >= 0.5]
     vals = [r[k] for k in keys]
     w, _ = ax.pie(vals, colors=[COL[k] for k in keys], startangle=90, counterclock=False, wedgeprops=dict(width=0.42, edgecolor="white", linewidth=2))
     for k, v, p in zip(keys, vals, w):
-        ang = np.deg2rad((p.theta1 + p.theta2) / 2); x, y = np.cos(ang), np.sin(ang)
-        ax.annotate(f"{NAME[k]}\n{v:.0f} ms ({v / r['total'] * 100:.0f} %)", (x * 0.8, y * 0.8), (x * 1.28, y * 1.22), ha="left" if x >= 0 else "right", va="center",
-                    fontsize=9.5, color=INK, arrowprops=dict(arrowstyle="-", color=INK2, lw=0.7))
+        ang = np.deg2rad((p.theta1 + p.theta2) / 2); big = v / r["total"] >= 0.08; rad = 0.79 if big else 1.13
+        ax.text(np.cos(ang) * rad, np.sin(ang) * rad, NUM[k], ha="center", va="center", fontsize=13 if big else 11, color="white" if big else INK, weight="bold")
     ax.text(0, 0.06, f"{r['total']:.0f} ms", ha="center", va="center", fontsize=17, weight="bold", color=INK)
-    ax.text(0, -0.16, "arrival to\nfirst scheduling", ha="center", va="center", fontsize=8.5, color=INK2)
-    ax.set_title(title, fontsize=11, weight="bold", color=INK, loc="center", pad=26)
+    ax.text(0, -0.17, "one request on decode:\narrival to first scheduling", ha="center", va="center", fontsize=7.5, color=INK2)
+    for i, k in enumerate(ORDER):
+        y = 0.92 - 0.45 * i; v = r[k]; gone = v < 0.5
+        ax.add_patch(plt.Rectangle((1.5, y - 0.07), 0.13, 0.13, color=COL[k] if not gone else "#e3e5e8", lw=0))
+        ax.text(1.74, y, f"{NUM[k]}  {v:.0f} ms" + ("" if gone else f"  ({v / r['total'] * 100:.0f} %)"), ha="left", va="center", fontsize=10.5, weight="bold", color=INK if not gone else "#9aa0a8")
+        ax.text(1.74, y - 0.19, NAME[k], ha="left", va="center", fontsize=9, color=INK2 if not gone else "#9aa0a8")
+    ax.set_xlim(-1.2, 4.75); ax.set_ylim(-1.22, 1.22)
+    ax.text(-1.15, 1.62, title, ha="left", va="center", fontsize=11.5, weight="bold", color=INK)
+    ax.text(-1.15, 1.4, "One request as the decode engine (vLLM) sees it, mean per request; \u2460\u2013\u2464 in time order, each says who waits for whom.",
+            ha="left", va="center", fontsize=8.5, color=INK2)
 
 
 runs = {t: run(t) for t in ("e033_off", "f033_lookup", "f033_promote", "f033_store")}
 for t, r in runs.items(): print(t, {k: round(v, 1) for k, v in r.items()})
-for i, (tag, title) in enumerate((("e033_off", "Before: where decode's wait goes"), ("f033_lookup", "After change 1: the lookup answer is awaited"),
+for i, (tag, title) in enumerate((("e033_off", "Before: where a request's wait on the decode engine goes"), ("f033_lookup", "After change 1: the lookup answer is awaited"),
                                   ("f033_promote", "After change 2: scheduled when the copy is seen finished"))):
-    fig, ax = plt.subplots(figsize=(7.6, 4.6)); pie(ax, runs[tag], title); ax.set_xlim(-2.4, 2.4)
+    fig, ax = plt.subplots(figsize=(9.2, 3.8)); pie(ax, runs[tag], title)
     fig.savefig(f"{a.out_prefix}_{i}.png", dpi=150, bbox_inches="tight"); plt.close(fig)
 fig, axs = plt.subplots(1, 2, figsize=(7.6, 3.9))
 for ax, tag, title in zip(axs, ("f033_promote", "f033_store"), ("Before change 3", "After change 3: decode waits for prefill's store")):
