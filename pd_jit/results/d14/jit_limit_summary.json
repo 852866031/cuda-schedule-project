@@ -1,0 +1,195 @@
+{
+ "load_fixed_ms": 0.0,
+ "load_other_s_per_gib": 0.0,
+ "requests_sent": 2866,
+ "failed": 0,
+ "measured": 2866,
+ "with_earlier_kv": 1357,
+ "pool_gib_total": 60.0,
+ "decode_cached_share": 0.9509392136522702,
+ "prefill_cached_share": 0.5192284254095311,
+ "trace_seen_prefix_share": 0.6097519563912259,
+ "turns_seen_prefix_ge_chunk": 1650,
+ "turns_seen_prefix_ge_chunk_reused_under_90pct": 352,
+ "prefill_reused_of_seen_prefix": 0.8515404009239232,
+ "prefill_ms": [
+  248.8381862640381,
+  1026.6441106796265,
+  1936.84822320938
+ ],
+ "prefill_answer_to_first_token_ms": [
+  321.84362411499023,
+  35768.033266067505,
+  139190.11539220795
+ ],
+ "send_delay_after_trace_time_s": [
+  0.0009611845016479492,
+  0.0016379356384277344,
+  41.1937862515449
+ ],
+ "decode_ms_per_token": 23.912555679743015,
+ "lead_ms_later": [
+  75.55356025695801,
+  243.96061897277832,
+  1019.4563388824464
+ ],
+ "earlier_gib_later": [
+  0.0703125,
+  0.73828125,
+  1.65234375
+ ],
+ "per_decode": [
+  {
+   "requests": 915,
+   "in_use_mean": 11.650553484424078,
+   "in_use_p95": 20.0,
+   "in_use_max": 20.0,
+   "at_pool_share_of_time": 0.11955555555555555,
+   "jit_mean PCIe 3.0": 11.762539402230184,
+   "jit_max PCIe 3.0": 20.0,
+   "jit_mean PCIe 4.0": 11.767601515401333,
+   "jit_max PCIe 4.0": 20.0,
+   "jit_mean PCIe 5.0": 11.769992006312037,
+   "jit_max PCIe 5.0": 20.0,
+   "gauge_mean": 11.6550455662245,
+   "gauge_max": 19.992612566506512,
+   "waiting_share_of_time": 0.3433333333333333,
+   "waiting_max": 16.719862365730478,
+   "running_mean": 12.122399541219146,
+   "need_mean": 11.969056957021555,
+   "limit_mean": 13.832077521247353,
+   "limit_max": 20.0,
+   "limit_min": 0.3101670942001488,
+   "limit_at_pool_share_of_time": 0.2613333333333333,
+   "limit_raised_gib_per_min": 9.521912729278162,
+   "limit_lowered_gib_per_min": 9.993954841339717
+  },
+  {
+   "requests": 1041,
+   "in_use_mean": 14.21114549053561,
+   "in_use_p95": 20.0,
+   "in_use_max": 20.0,
+   "at_pool_share_of_time": 0.26522222222222225,
+   "jit_mean PCIe 3.0": 14.316301179631825,
+   "jit_max PCIe 3.0": 20.0,
+   "jit_mean PCIe 4.0": 14.320460426767934,
+   "jit_max PCIe 4.0": 20.0,
+   "jit_mean PCIe 5.0": 14.322227407471585,
+   "jit_max PCIe 5.0": 20.0,
+   "gauge_mean": 14.074609290582403,
+   "gauge_max": 19.998918194860458,
+   "waiting_share_of_time": 0.57,
+   "waiting_max": 66.0,
+   "running_mean": 14.134093985303307,
+   "need_mean": 14.58004332507405,
+   "limit_mean": 15.894892349528067,
+   "limit_max": 20.0,
+   "limit_min": 2.811407297848664,
+   "limit_at_pool_share_of_time": 0.49955555555555553,
+   "limit_raised_gib_per_min": 7.643274926719429,
+   "limit_lowered_gib_per_min": 7.489651205520786
+  },
+  {
+   "requests": 910,
+   "in_use_mean": 6.354018386785255,
+   "in_use_p95": 13.473890917859705,
+   "in_use_max": 20.0,
+   "at_pool_share_of_time": 0.003833333333333333,
+   "jit_mean PCIe 3.0": 6.476863126633654,
+   "jit_max PCIe 3.0": 20.0,
+   "jit_mean PCIe 4.0": 6.4824784727647335,
+   "jit_max PCIe 4.0": 20.0,
+   "jit_mean PCIe 5.0": 6.485159519621507,
+   "jit_max PCIe 5.0": 20.0,
+   "gauge_mean": 6.4169132225642365,
+   "gauge_max": 19.93095460842842,
+   "waiting_share_of_time": 0.17555555555555555,
+   "waiting_max": 6.218137836445294,
+   "running_mean": 7.713041058828742,
+   "need_mean": 6.709857219959315,
+   "limit_mean": 8.624842088460962,
+   "limit_max": 20.0,
+   "limit_min": 0.10388154959676307,
+   "limit_at_pool_share_of_time": 0.027944444444444445,
+   "limit_raised_gib_per_min": 13.896116429342612,
+   "limit_lowered_gib_per_min": 13.410472567915338
+  }
+ ],
+ "in_use_sum_mean": 32.21571736174494,
+ "in_use_sum_max": 56.61688228497759,
+ "gauge_sum_mean": 32.146568079371136,
+ "limit": {
+  "margin": 0.15,
+  "hold_s": 3.0,
+  "sum_mean": 38.351811959236386,
+  "sum_max": 59.13262315237112,
+  "need_sum_mean": 33.25895750205492,
+  "not_held_mean": 21.648188040763614,
+  "raised_gib_per_min": 31.061304085340204
+ },
+ "links": [
+  {
+   "name": "PCIe 3.0 (11.5 GiB/s, measured here)",
+   "jit_sum_mean": 32.55570370849566,
+   "jit_sum_max": 56.61688228497759,
+   "extra_mean": 0.33998634675072026,
+   "load_ms_p50_p90": [
+    64.19836956521739,
+    143.68206521739128
+   ],
+   "late": 170,
+   "late_share": 0.12527634487840825,
+   "late_by_ms_p50_p90_max": [
+    55.12411698051119,
+    78.62060899319853,
+    92.47775699781334
+   ],
+   "early_loads": 1349,
+   "waited_for_room": 147,
+   "waited_ms_p50": 24121.361589428714,
+   "not_loaded_early": 158
+  },
+  {
+   "name": "PCIe 4.0 (23 GiB/s, assumed: 2x)",
+   "jit_sum_mean": 32.570540414934,
+   "jit_sum_max": 56.61688228497759,
+   "extra_mean": 0.35482305318905816,
+   "load_ms_p50_p90": [
+    32.099184782608695,
+    71.84103260869564
+   ],
+   "late": 41,
+   "late_share": 0.03021370670596905,
+   "late_by_ms_p50_p90_max": [
+    6.691248520560876,
+    10.886762453162149,
+    13.014648271643594
+   ],
+   "early_loads": 1349,
+   "waited_for_room": 147,
+   "waited_ms_p50": 24121.361589428714,
+   "not_loaded_early": 158
+  },
+  {
+   "name": "PCIe 5.0 (46 GiB/s, assumed: 4x)",
+   "jit_sum_mean": 32.57737893340513,
+   "jit_sum_max": 56.61688228497759,
+   "extra_mean": 0.36166157166018564,
+   "load_ms_p50_p90": [
+    16.049592391304348,
+    35.92051630434782
+   ],
+   "late": 0,
+   "late_share": 0.0,
+   "late_by_ms_p50_p90_max": [
+    0.0,
+    0.0,
+    -22.71212702212126
+   ],
+   "early_loads": 1349,
+   "waited_for_room": 147,
+   "waited_ms_p50": 24121.361589428714,
+   "not_loaded_early": 158
+  }
+ ]
+}

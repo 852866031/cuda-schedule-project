@@ -1,0 +1,26 @@
+# 2026-12-08T23:13:18+00:00 tag=t1200n_A pool=20G kind=trace args=--from-s 1200 --until-s 1320 --warmup-s 180 --cooldown-s 0 --fill-s 300 --first-from-prefill
+fill: 141 requests (836104 tokens) through prefill only in 46 s, 0 errors
+148 requests (75 measured), trace time 1020 .. 1318 s; T0 = 1796770631.061; decode engines 1
+  t =    1047 s  done 10/148  errors 0
+  t =    1078 s  done 24/148  errors 0
+  t =    1108 s  done 31/148  errors 0
+  t =    1138 s  done 47/148  errors 0
+  t =    1168 s  done 58/148  errors 0
+  t =    1198 s  done 68/148  errors 0
+  t =    1228 s  done 85/148  errors 0
+  t =    1258 s  done 99/148  errors 0
+  t =    1288 s  done 119/148  errors 0
+  t =    1318 s  done 139/148  errors 0
+  t =    1348 s  done 144/148  errors 0
+  t =    1378 s  done 146/148  errors 0
+  t =    1408 s  done 146/148  errors 0
+  t =    1437 s  done 148/148  errors 0
+finished: 148 requests, 0 with an error
+Mem:             334         274          44           0          18          60
+stopping p0 pgid 58384
+stopping d1 pgid 58388
+stopping lmc pgid 58191
+0, 0 MiB
+1, 0 MiB
+2, 0 MiB
+3, 0 MiB

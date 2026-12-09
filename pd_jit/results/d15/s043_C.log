@@ -1,0 +1,11 @@
+# 2026-12-08T21:23:36+00:00 tag=s043_C pool=21474836480 kind=syn args=--rate 0.43 --oracle --load-fixed-ms 200 --load-ms-per-gib 105 --lead-factor 1.5
+rate 0.43 /s, warm-up 90 s, measured 120 s, cool-down 15 s; T0 = 1796765016.906; oracle True
+finished: 84 sessions, 440 turns ok, 0 with an error, 231 s
+Mem:             334         273          44           0          18          60
+stopping p0 pgid 27935
+stopping d1 pgid 27939
+stopping lmc pgid 27850
+0, 0 MiB
+1, 0 MiB
+2, 0 MiB
+3, 0 MiB

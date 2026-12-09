@@ -1,0 +1,11 @@
+# 2026-12-08T23:49:23+00:00 tag=s033_D pool=18897856102 kind=syn args=--rate 0.33 --jit
+rate 0.33 /s, warm-up 90 s, measured 120 s, cool-down 15 s; T0 = 1796773763.822; oracle False, jit True
+finished: 63 sessions, 338 turns ok, 0 with an error, 230 s
+Mem:             334         273          44           0          18          60
+stopping p0 pgid 68382
+stopping d1 pgid 68386
+stopping lmc pgid 68306
+0, 0 MiB
+1, 0 MiB
+2, 0 MiB
+3, 0 MiB

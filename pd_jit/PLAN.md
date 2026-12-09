@@ -1527,3 +1527,464 @@ Not shown by this run: any measured just-in-time arm (all of it is simulation fr
 open loop: a late turn delays nothing after it and a load slows nothing); a second run of the baseline;
 a host-RAM store large enough to keep every reusable prefix; lmcache 0.5.9 or its `save_unfull_chunk`
 option, which crashed here.
+
+### D15. Does a decode engine with just enough GPU memory perform like the baseline? Static pools per segment, with and without an oracle early load (Dec 8 2026)
+
+**Question and decisions (Jiaxuan, Dec 8 2026).** D14 says how much decode GPU memory just-in-time loading
+would hold; it measured no just-in-time arm. D15 checks only the performance side: if decode is given just
+the KV pool a stretch of load needs plus a margin, is a request as fast as with the baseline's 20 GiB pool?
+The pool does not change during a run: a load is cut into segments, and each segment is rerun on its own
+with a static pool, after a warm-up. Decided by Jiaxuan:
+- Two loads. Experiment 1: the constructed load of D10, its first three rate steps (0.17, 0.33, 0.43 new
+  sessions per second); the last step (0.50) is left out because the baseline queues there. Experiment 2: a
+  few minutes of the Qwen-Bailian coder load as one decode engine of D14 saw it (the sessions with
+  session mod 3 = 2, "decode 2", the engine that was on GPU 3), cut into segments, on that decode engine
+  and prefill only.
+- Pool of the "just enough" arms = the segment's peak KV in use + 15 %.
+- With and without early load, and the early load is done by an oracle (it knows the load file, so the
+  earlier KV is on decode's GPU when the turn arrives). No prediction policy is tested here.
+- Same environment as D14: stock vLLM 0.30.0 with the LMCache multiprocess connector.
+- The peak is measured again in a run without the limit (arm A of each segment), not taken from D10 / D14.
+
+**Arms, per segment.**
+- A: decode KV pool 20 GiB (the baseline), no early load.
+- B: decode KV pool = peak KV in use in A's run of this segment * 1.15, rounded up to 0.1 GiB, at most
+  20 GiB; no early load.
+- C: the pool of B, plus the oracle early load.
+Between A and B only the pool changes; between B and C only the early load.
+
+What the pool changes in stock vLLM: blocks of a finished request stay in decode's prefix cache until the
+pool needs them. With 20 GiB most sessions find their earlier turns still on decode's GPU at the next turn.
+With a smaller pool more of them have been dropped, and decode loads them from the LMCache server's host
+RAM when the turn arrives, after prefill has answered (that is a just-in-time load without early start).
+In arm C the tool sends decode a one-token request holding only the turn's earlier KV, timed to finish at
+the turn's send time, so the load happens before the turn.
+
+**Setup** (`scripts/run_d15.sh`, `scripts/loadgen_lmc.py`, `scripts/replay_bailian.py`, `scripts/d15_check.py`).
+- Qwen3-8B, 1 prefill (GPU 0, vLLM's default pool) + 1 decode (GPU 3, `--kv-cache-memory-bytes` = the arm's
+  pool), one LMCache server (lmcache 0.5.5, host-RAM pool 256 GiB allocated as needed, chunk 256 tokens,
+  4 worker threads), `LMCacheMPConnector`, `kv_role = kv_both`, as in D14. Everything is stopped and started
+  again for every run, so every run starts with empty caches.
+- Experiment 1: sessions as in D10 (6 turns, first prompt 4,096 tokens, 512 new tokens per later turn, 256
+  output tokens, 5 s between a turn's end and the next turn, seed 0; the next prompt holds the tokens decode
+  returned). One rate per run: 90 s warm-up at that rate, 120 s measured, 15 s more in which turns are still
+  started; start times are the same in every arm. Each turn goes to prefill with `max_tokens = 1`, then to
+  decode. (D10 used NIXL pull between the engines; here the KV goes through the LMCache server, so D10's
+  times are not the reference: arm A is.)
+- Experiment 2: trace time 1,080-1,440 s of the D14 load file, sessions mod 3 = 2, in three segments of
+  120 s (46, 75, 74 requests). Per run: the requests of the 300 s before the warm-up go to prefill only, so
+  that their KV is in host RAM as it would be in a longer run; then 180 s of warm-up, the 120 measured
+  seconds and 15 s more are replayed at trace times through prefill and decode. With this, 23 / 40 / 39 of
+  the measured requests have a seen prefix of at least one chunk (dry run).
+- Oracle early load: Experiment 1, sent when the previous turn has finished and timed to end at finish +
+  5 s; Experiment 2, timed to end at the turn's trace time, and skipped if the request that first held the
+  prefix was answered by prefill less than 0.5 s earlier. Lead = 1.2 * (fixed + per-GiB time of a load,
+  fitted in the smoke test below).
+- A run counts only if: no failed request, no preemption on decode, vLLM's KV usage gauge stays under 98 %
+  of the pool, no request is sent more than 1 s after its planned time, and the LMCache server evicts
+  nothing (so host RAM does not limit the result). A run that fails this is reported and repeated with a
+  larger margin, which is then recorded.
+- Run-to-run spread: arm A of the busiest segment of each experiment is run twice.
+- Planned pools from the old logs (to be replaced by the measured ones): Experiment 1: 8.1 / 14.4 / 20.0 GiB
+  (peaks 7.0 / 12.5 / 17.3 in D10 arm A; the third is 19.9 before rounding, so at 0.43 /s arm B is the
+  baseline unless the peak measured here is lower); Experiment 2: 13.0 / 15.4 / 19.2 GiB (peaks 11.3 /
+  13.4 / 16.6 in the D14 run). `results/fig_d15_plan.png`.
+
+Reference from the old logs (not the comparison): prefill's answer to decode's first token in the D14 run,
+decode 2, the three segments: median 250 / 281 / 272 ms, p90 394 / 415 / 409 ms, max 500 / 483 / 496 ms;
+decode 19.4 / 23.0 / 23.8 ms per output token (median).
+
+**Prediction (written 20:24 UTC Dec 8, before any D15 engine was started; not changed afterwards).**
+1. All runs are valid by the rule above, except possibly arm B or C of the busiest segment of an
+   experiment, where the pool is within 1 GiB of 20.
+2. Decode ms per output token (median over the measured requests): B and C within 3 % of A in every
+   segment, which I expect to be about the size of the difference between the two A runs.
+3. Prefill's answer to decode's first token, all measured requests: median of B within 30 ms of A in every
+   segment. p90 of B higher than A by 30-200 ms in the two busier segments of each experiment, because
+   there more turns find their earlier KV dropped from decode's GPU and load 0.5-2 GiB from host RAM; in
+   the least busy segment of each experiment the pool of B still holds almost every idle session and B
+   equals A (within 30 ms at p90).
+4. Tokens decode takes from its own GPU cache (vLLM counter): B lower than A in the busier segments, with
+   the difference showing up as tokens loaded from LMCache; decode's cached share of prompt tokens the same
+   in A and B (within 2 points), i.e. nothing is recomputed because of the smaller pool.
+5. Arm C: turns with earlier KV start at least as fast as in A (p90 of prefill's answer to first token not
+   above A's by more than 30 ms), and ms per output token within 3 % of A. At least 90 % of the early loads
+   are sent, and at least 95 % of those finish before decode receives the turn.
+6. Send to last token (what a client sees), median: B and C within 3 % of A in every segment.
+
+**Found in the smoke test (20:28-20:33 UTC Dec 8, 1 prefill + 1 decode with a 20 GiB pool, before the runs;
+`scripts/d15_probe.py`, `results/d15/probe.json`, `results/d15/smoke_syn*`).**
+- Load of a prompt's KV from the LMCache server into decode, one request at a time, three prompts per size
+  from 1,024 to 32,768 tokens (0.14-4.5 GiB): 44 / 60 / 90 / 148 / 263 / 496 ms; a straight line through
+  the 18 points is 31 ms + 103 ms per GiB (worst point 2 % above it). The same prompt again, now served
+  from decode's own GPU cache: 34 / 36 / 41 / 52 / 68 / 102 ms. So with nothing else running, a turn whose
+  earlier KV was dropped from decode's GPU costs about 0.1 s per GiB more than one whose KV is still there.
+- The KV of the tokens decode generated is not in the LMCache server afterwards (3 of 3: prefill, asked
+  for a 4,096-token prompt + the 256 generated tokens, reported 4,096 cached). So in Experiment 1 the
+  oracle pre-loads the previous turn's prompt only; the previous answer's 256 tokens are computed by
+  prefill with the new turn and reach decode after prefill in every arm, unless decode still holds them.
+- A pre-load works as intended: after a one-token request holding the earlier 4,096 / 8,192 / 16,384
+  tokens, the turn took those tokens from decode's own GPU cache and only the 512 new ones from LMCache;
+  first token 51 / 57 / 73 ms after decode received the turn, against 99 / 156 / 272 ms without the
+  pre-load.
+- Under load a pre-load takes longer than the idle line: in a 45-second test of the constructed load at
+  0.4 sessions/s with the oracle (48 turns, no error), the 30 pre-loads took 176 ms at the median and
+  321 ms at most although decode still held their KV, and 2 of 30 ended after the turn was sent. The
+  oracle's lead is therefore set to 1.5 * (200 ms + 105 ms per GiB) for all runs.
+
+**Changed during the runs (Jiaxuan, about 21:30 UTC Dec 8, after the nine runs of Experiment 1 and before any
+run of Experiment 2).**
+- The number to report is the time per output token (TPOT). Time to first token is not the question: the
+  prefill GPU is not touched by any arm.
+- The first token is to come from prefill directly, not from decode after it has loaded the KV. In
+  Experiment 2 the tool now does this (`replay_bailian.py --first-from-prefill`): the token prefill returns
+  with `max_tokens = 1` is the request's first token, and decode gets prompt + that token and generates the
+  other output_length - 1 tokens. Whatever decode does before its first token (loading KV from host RAM)
+  then lies between the request's first and second token, inside TPOT.
+  TPOT = (last token - prefill's answer) / (output tokens - 1), per request.
+- Experiment 1 is not rerun (Jiaxuan). Its runs used the old flow (decode generated all 256 tokens). TPOT is
+  computed from their logs with the same formula, (last token - prefill's answer) / 255; this counts one
+  decode step more than the new flow would (decode produced 256 tokens after prefill's answer, not 255),
+  the same in every arm.
+- Prediction for this TPOT in Experiment 2, written 21:32 UTC before its first run: B and C within 3 % of A
+  in every segment at the median over requests and in the token-weighted mean (sum of the times / sum of the
+  tokens). The extra load in B is at most a few hundred ms per request, spread over the request's output
+  tokens (median 618 / 548 / 397 tokens in the three segments). A tenth of the requests have fewer than
+  33-59 output tokens; for them one load is several ms per token, so the p90 over requests can differ
+  between arms by more than 3 % and I make no prediction for it.
+
+**Arm D added (Jiaxuan, about 23:14 UTC Dec 8, after arms A-C of all segments).** One more arm with a
+just-in-time load that needs no knowledge of the future: the pool of B, and the turn's earlier KV is loaded
+into decode starting at the moment the turn is sent to prefill (`--jit` in both tools: the same one-token
+request to decode as the oracle's, sent together with the prefill request). Decode is given the turn only
+when both prefill has answered and this load has finished, so a load that takes longer than prefill delays
+the turn by the difference; with the first token coming from prefill that delay is inside TPOT. The load goes
+from host RAM to the GPU over this machine's link, which carries 11.5 GiB/s, the speed of PCIe 3.0 x16 (D13;
+through LMCache one load measured 31 ms + 103 ms per GiB with nothing else running). Figures say so.
+Experiment 1 keeps its flow (decode generates all 256 tokens), as for its arms A-C.
+
+Prediction for arm D, written 23:15 UTC before its first run:
+1. TPOT (token-weighted, and the median over requests): within 1 % of arm A in the four segments whose pool
+   is clearly smaller (0.17 /s, 0.33 /s, 1,080-1,200 s, and 1,200-1,320 s without the 15 s after it), and
+   within 3 % in the others.
+2. Many loads end after prefill's answer, because prefill only has the new part to compute: more than half
+   of them in Experiment 1 (prefill takes 106-180 ms at the median there, a load of 0.6-1.1 GiB took
+   160-320 ms in arm C), and 20-50 % in Experiment 2 (D14's simulation gave 18.7 % at this link speed, with
+   load times of an idle engine). Late by less than 150 ms at the median.
+3. Prefill's answer to decode's first token, turns with earlier KV, median: between arm C's and arm B's in
+   every segment, or within 20 ms of that range.
+
+**Arm D stopped; where a request's time on decode goes (Jiaxuan, Dec 9 2026).** Arm D was run for the two
+lower rates of Experiment 1 only (TPOT 0.9 % and 1.4 % above arm A: the load, sent as a one-token request,
+took 158 / 204 ms at the median on the loaded decode engine while prefill answered in about 105 ms, so
+72 of 75 and 153 of 164 turns waited for it). Jiaxuan asked whether the MP connector cannot write into
+decode's GPU directly, and stopped the runs until this is solved.
+- Read in lmcache 0.5.5 and vLLM 0.30.0: the LMCache server copies into decode's KV blocks itself (CUDA
+  IPC), but only into blocks the decode engine's scheduler has allocated for a request and passed in a
+  retrieve call, and a later request can use them only because the engine registers them in its prefix
+  cache. The connector has no call that loads tokens without a request, and vLLM rejects max_tokens = 0.
+- From the saved engine metrics of run s017_A (decode, 164 requests, means): 114 ms in the waiting queue,
+  57 ms from first scheduling to first token (decode computes 338 prompt tokens per request itself: the
+  part prefill has not stored yet), 16.0 ms between tokens. The LMCache server spent 2.3 s on the 164
+  copies into the GPU, 14 ms each. So most of the wait is not the copy.
+- Two things are measured next (`scripts/timed_lmc_connector.py`: the same connector with a time stamp
+  at each stage; `lmcache.mp.eager_prefetch`: the connector's own option that submits the lookup when the
+  request enters the waiting queue instead of at its first scheduling attempt). Constructed load at
+  0.33 /s, pool 20 GiB, no early load (the setting of run s033_A): run e033_off with the time stamps only,
+  run e033_on with eager_prefetch on as the only difference.
+
+Prediction (written 00:02 UTC Dec 9, before these two runs):
+1. e033_off reproduces s033_A: decode's mean queue time within 10 % of 150.8 ms and TPOT within 1 % of
+   21.86 ms, i.e. the time stamps change nothing.
+2. The queue time is scheduler steps, not work: a request waits for the lookup result for 1-2 steps
+   (20-40 ms), then for the load to be submitted and reported done for 2-3 steps (40-60 ms), then 1-2
+   steps until its first forward pass; one step is about 20 ms at this rate.
+3. With eager_prefetch the queue time falls by about one step, to 125-135 ms, and TPOT changes by less
+   than 0.5 %.
+
+Outcome (runs e033_off and e033_on, 00:03-00:13 UTC Dec 9; both valid, 202 measured requests each, 0 preemptions;
+stage times from `scripts/d15_steps.py`, requests arriving in the 120 s measured window):
+1. Partly right. e033_off against s033_A: decode's mean queue time 149.3 ms against 150.8 ms (-1 %); TPOT
+   21.61 ms against 21.86 ms (-1.1 %, just outside the 1 % I wrote).
+2. Right in kind, each stage a little longer than written. One scheduler step is 19.1 ms on average. Per
+   request, means over 203 requests: arrival -> lookup result 43 ms (always exactly 2 attempts without a
+   result), lookup result -> blocks allocated -> load submitted 4 ms, load submitted -> load reported done
+   64 ms (about 3 steps; the copy itself is about 14 ms by the LMCache server's timers), load reported done ->
+   first scheduling with tokens 42 ms (2 steps). Total 153 ms, 8 steps, for 948 tokens (0.13 GiB) loaded on
+   average. The running requests are not held up during any of it.
+3. Wrong. With eager_prefetch on (checked on the engine's command line) the queue time is 148.0 ms against
+   149.3 ms and TPOT 21.62 ms against 21.61 ms: no change. The scheduler already tries a new request 0.8 ms
+   (median) after it arrives, so sending the lookup at arrival gains nothing; the two attempts without a
+   result remain (first the LOOKUP acknowledgement, then the status reply, each polled once per step).
+- Read in the code afterwards: the engine keeps two steps in flight (step N+1 is scheduled while step N
+  runs), so a load reported at the end of step N can only be scheduled in step N+2; that is the 2 steps of
+  the last stage.
+- Also seen in the time stamps: decode computing prompt tokens itself is not spread over all requests. Of
+  320 requests, 269 had every prompt token either on decode's GPU or offered by LMCache; 49 (first turns,
+  4,096 tokens) were offered only the first 2,048 and decode computed the other 2,048. Prefill computes
+  such a prompt in two steps of 2,048 and submits each step's store without waiting for it
+  (`wait_for_save` only submits), so its answer can reach the client before the second half is in host RAM.
+  Not yet confirmed with a changed run.
+
+**Removing the waiting around the load on decode (Jiaxuan: "ok, try it", Dec 9 2026).** The copy stays
+asynchronous (Jiaxuan: a synchronous load would hold up the requests being decoded, which is not wanted).
+Three switches in `scripts/timed_lmc_connector.py`, applied to the decode engine only, added one at a time
+on the same load as e033_off (constructed load, 0.33 /s, pool 20 GiB, no early load):
+- f033_lookup: `JIT_LOOKUP_WAIT_MS=5`. The scheduler's call waits up to 5 ms for the lookup answer instead of
+  asking again one step later. This run also writes, without acting on it, the first scheduling pass in
+  which the copy is finished on the GPU (`copy_seen`).
+- f033_promote: the above and `JIT_FAST_PROMOTE=1`. The scheduler schedules a request in the first pass in
+  which its copy is finished, instead of waiting for the worker's report (a patch on one method of vLLM's
+  scheduler, applied at import; a failed load still goes through the worker's report).
+- f033_store: the above and `JIT_STORE_WAIT_MS=200`. If the lookup finds fewer full chunks than the prompt
+  has, decode asks again at the next step, for at most 200 ms, instead of computing the missing part itself.
+  Prefill's answer to the client is not delayed (Jiaxuan: answering the user and telling decode that the new
+  KV is ready are separate things).
+
+Prediction (written 00:32 UTC Dec 9, before these runs; compared with e033_off: arrival -> first scheduling 153 ms
+mean, of which lookup 43 ms, load submitted -> reported 64 ms, reported -> scheduled 42 ms; TPOT 21.61 ms):
+1. f033_lookup: arrival -> lookup result falls from 43 ms to under 5 ms (time inside the call 1-2 ms at the
+   median); the other stages do not change; arrival -> first scheduling about 115 ms. Mean scheduler step
+   within 2 % of 19.1 ms, TPOT within 1 %. The copy is seen finished 20-40 ms (median) after it is submitted,
+   i.e. one to two steps before the worker's report.
+2. f033_promote: load submitted -> first scheduling falls from 106 ms to 25-45 ms; arrival -> first
+   scheduling 30-50 ms; decode's mean queue time (engine metric) 35-55 ms against 149 ms. TPOT within 1 %,
+   no failed request, no request left waiting.
+3. f033_store: the requests that compute about 2,048 prompt tokens in their first forward step (49 of 320
+   in e033_off, whole run) fall to 0-2; they wait 1-3 steps for the store instead. The longest scheduler step
+   falls from about 165 ms to under 60 ms. TPOT falls by 2-5 %. Prefill answer -> decode's first token for
+   turns without earlier KV falls from 367 ms (median) to under 150 ms.
+
+Outcome (runs f033_lookup, f033_promote, f033_store, 00:27-00:49 UTC Dec 9; all valid, 0 preemptions, no
+failed request, no engine error; decode, requests arriving in the 120 s measured window; e033_off first):
+
+| | e033_off | f033_lookup | f033_promote | f033_store |
+|---|---|---|---|---|
+| arrival -> first scheduling, mean / p50 (ms) | 153 / 147 | 113 / 107 | 78 / 67 | 74 / 63 |
+| arrival -> lookup result, mean (ms) | 43.4 | 3.8 | 4.7 | 7.1 |
+| decode queue time, engine metric, mean (ms) | 149.3 | 108.9 | 75.6 | 71.8 |
+| prefill answer -> decode's first token, turns with earlier KV, p50 (ms) | 204 | 165 | 126 | 121 |
+| same, first turns, p50 (ms) | 367 | 331 | 293 | 179 |
+| requests computing >= 1,024 prompt tokens themselves (whole run, of 338) | 50 | 50 | 53 | 0 |
+| scheduler steps longer than 60 ms (whole run) / longest (ms) | 52 / 165 | 50 / 163 | 53 / 186 | 0 / 31 |
+| TPOT (ms) | 21.61 | 21.52 | 21.37 | 20.19 |
+
+1. f033_lookup: right on the lookup (43 -> 3.8 ms, no attempt without a result), on the unchanged other
+   stages (64 and 41 ms), on arrival -> first scheduling (113 ms), step length (19.1 ms) and TPOT (-0.4 %).
+   The time inside the call is 3.4 ms at the median, not 1-2 ms. Wrong on the copy: the scheduler first sees
+   it finished 58 ms (mean) after it was submitted, only 2.8 ms before the worker's report. So the copy as
+   the engine sees it takes about three steps for 0.13 GiB, not the 14 ms of the LMCache server's own timers.
+   Where the other 40 ms go is not known yet.
+2. f033_promote: wrong in size. Arrival -> first scheduling is 78 ms (p50 67), not 30-50; the queue time is
+   75.6 ms, not 35-55. It removes the two steps after the copy (189 of 204 requests were scheduled in the
+   pass that found the copy finished, 15 by the worker's report), but the copy itself is the 55 ms above.
+   TPOT -1.1 % against e033_off; no failed request, none left waiting.
+3. f033_store: right on the recomputation (0 requests compute a large part of their prompt, against 53; 58
+   requests waited for prefill's store, 1.1 extra attempts each, i.e. about one step) and on the longest step
+   (31 ms against 186). TPOT falls by 5.5 % against f033_promote (6.6 % against e033_off), a little more
+   than the 2-5 % written. First turns: 179 ms, not under 150.
+- The decode-only steps are not longer while a copy is in flight: 18.18 against 17.69 ms (1-8 requests) and
+  21.80 against 21.36 ms (9-16 requests) in e033_off, 17.47 against 17.74 and 21.39 against 21.38 ms in
+  f033_lookup; copies of about 920 tokens (0.13 GiB). Not measured for copies of several GiB.
+
+**Arm D again with the three switches (Jiaxuan: "test what we have first").** Same pools as before (8.2 GiB
+at 0.17 /s, 17.6 GiB at 0.33 /s, from s017_A and s033_A), all three switches on in every arm:
+g033_B, g033_D (arm A at 0.33 /s is f033_store), then g017_A, g017_B, g017_D.
+
+Prediction (written 00:50 UTC Dec 9, before these runs):
+1. 0.33 /s: g033_B is valid and its TPOT is within 0.5 % of f033_store (20.19 ms). In g033_D the load sent
+   as a one-token request takes 70-100 ms at the median (204 ms before), fewer than 40 % of them finish
+   after prefill's answer (153 of 164 before), TPOT is within 0.5 % of g033_B (+1.0 % before), and prefill
+   answer -> decode's first token (turns with earlier KV, p50) is at most 10 ms above g033_B (+100 ms before).
+2. 0.17 /s: g017_A's TPOT is 2-4 % below s017_A (16.43 ms); g017_B within 0.5 % of g017_A. In g017_D the
+   load takes 60-90 ms at the median (158 ms before), fewer than 30 % finish after prefill's answer (72 of
+   75 before), TPOT within 0.5 % of g017_B (+0.9 % before).
+
+Outcome (runs g033_B, g033_D, g017_A, g017_B, g017_D, 00:52-01:18 UTC Dec 9; all valid, 0 preemptions, no
+failed request; arm A at 0.33 /s is f033_store):
+
+| | 0.33 /s before | 0.33 /s with the switches | 0.17 /s before | 0.17 /s with the switches |
+|---|---|---|---|---|
+| pool of B and D, GiB | 17.6 | 17.6 | 8.2 | 8.2 |
+| TPOT A / B / D, ms | 21.86 / 21.96 / 22.17 | 20.19 / 20.35 / 20.48 | 16.43 / 16.44 / 16.58 | 15.80 / 15.85 / 15.88 |
+| D against B | +1.0 % | +0.6 % | +0.9 % | +0.2 % |
+| load sent as a one-token request, p50 / p90, ms | 204 / 309 | 124 / 182 | 158 / 207 | 99 / 107 |
+| prefill's time for the same turns, p50, ms | | 99 | | 106 |
+| loads finishing after prefill's answer | 153 of 164 | 134 of 164 | 72 of 75 | 23 of 72 |
+| late by p50 / max, ms | 107 / 377 | 28 / 143 | 56 / 223 | 7 / 70 |
+| prefill answer -> decode's first token, turns with earlier KV, p50, B / D, ms | 215 / 315 | 123 / 143 | 159 / 209 | 99 / 97 |
+| peak KV in use, arm A, GiB | 15.25 | 12.51 | 7.06 | 7.04 |
+
+1. 0.33 /s: mostly wrong. g033_B is valid but 0.8 % above f033_store, not within 0.5 %. In g033_D the load
+   takes 124 ms at the median, not 70-100; 82 % still finish after prefill's answer, not under 40 %; TPOT is
+   0.6 % above g033_B and the first token 20 ms later, not 10. All of these are better than before the
+   switches, but the load is still slower than prefill (99 ms).
+2. 0.17 /s: g017_A is 3.8 % below s017_A (right), g017_B 0.3 % above g017_A (right), D 0.2 % above B
+   (right). The load takes 99 ms, not 60-90, and 32 % finish after prefill's answer, not under 30 %; they
+   are late by 7 ms at the median and decode's first token is not later than in B (97 against 99 ms).
+- Where the one-token request's time goes on decode (g033_D, 275 of them; g017_D in brackets): lookup 3 ms,
+  lookup result -> first scheduling 57 ms (44), first scheduling -> finished 38 ms (31), i.e. two steps for
+  the one token; the rest of the 124 ms (99) is between the client and the engine.
+- 233 of the 275 (104 of 135) loaded 15 tokens or fewer: the earlier KV was still on decode's GPU, and the
+  connector still sent the last block through the whole asynchronous copy (the engine counts a full local
+  hit as one block short, LMCache offers the full prompt). Skipping a load smaller than one block would
+  save those requests about 55 ms; not done yet.
+- With the switches the peak KV in use at 0.33 /s is 12.5 GiB instead of 15.25 GiB (requests are admitted
+  and finished sooner, none recomputes a prompt), so "peak + 15 %" would be 14.4 GiB, not the 17.6 GiB
+  these runs used.
+- Figure `results/fig_d15_arms.png` (`scripts/fig_d15_arms.py`): arms A-D at 0.17 and 0.33 /s as mean, median
+  and 90th percentile of TPOT and of prefill's answer -> decode's first token. First drawn with a row for the
+  runs before the changes; since arm C was run with the changes (below) it shows only the runs with them.
+- Figure `results/fig_d15_arms_timeline.png` (`scripts/fig_d15_arms_timeline.py`): the same runs over time, one
+  row per arm with the arm's run at 0.17 /s followed by its run at 0.33 /s and a vertical line where the new
+  run starts; TPOT per request, and the GPU memory limit of each run (its KV pool) written in red.
+
+**Arm C with the three switches (Jiaxuan, Dec 9 2026, 01:40 UTC).** The figures keep only the runs with the
+switches, so arm C is run with them: `scripts/d15_armC2.sh`, runs g033_C and g017_C. One thing differs from
+g033_B / g017_B: the oracle early load (same lead as s033_C / s017_C: 1.5 x (200 ms + 105 ms per GiB) before
+the turn is sent). Pools 17.6 and 8.2 GiB as in B and D.
+
+Prediction (written before the runs):
+1. Both runs valid, 0 preemptions, no failed request; every early load finishes before prefill's answer.
+2. TPOT mean within 0.5 % of arm B at each rate (g033_B 20.35 ms, g017_B 15.85 ms).
+3. Prefill's answer -> decode's first token, turns with earlier KV: at 0.33 /s the median is 115-125 ms (A:
+   121, B: 123) and the 90th percentile is at most 160 ms, i.e. near A's 142 and well below B's 202, because
+   the turns whose KV B has to load from host RAM find it already on the GPU. At 0.17 /s the median is
+   95-100 ms (A: 97, B: 99) and the 90th percentile at most 115 ms (A: 109, B: 110).
+
+Outcome (runs g033_C, g017_C, 01:38-01:50 UTC Dec 9; both valid, 0 preemptions, no failed request or early
+load). All four arms with the switches, measured requests (200-201 at 0.33 /s, 85-86 at 0.17 /s):
+
+| | A | B | C | D |
+|---|---|---|---|---|
+| 0.33 /s: pool, GiB | 20 | 17.6 | 17.6 | 17.6 |
+| 0.33 /s: TPOT mean / median / 90th pct, ms | 20.19 / 20.31 / 22.35 | 20.35 / 20.34 / 22.66 | 20.38 / 20.43 / 22.61 | 20.48 / 20.33 / 22.75 |
+| 0.33 /s: prefill's answer -> decode's first token, turns with earlier KV, mean / median / 90th pct, ms | 124 / 121 / 142 | 136 / 123 / 202 | 126 / 124 / 149 | 153 / 143 / 217 |
+| 0.17 /s: pool, GiB | 20 | 8.2 | 8.2 | 8.2 |
+| 0.17 /s: TPOT mean / median / 90th pct, ms | 15.80 / 15.82 / 16.80 | 15.85 / 15.84 / 16.88 | 15.88 / 15.88 / 16.89 | 15.88 / 15.87 / 16.92 |
+| 0.17 /s: prefill's answer -> decode's first token, mean / median / 90th pct, ms | 96 / 97 / 109 | 100 / 99 / 110 | 96 / 97 / 105 | 100 / 97 / 114 |
+
+1. Right: all 164 (0.33 /s) and 73 (0.17 /s) early loads finished before prefill's answer, 0.39 s and 0.43 s
+   before it at the median.
+2. Right: TPOT mean is 0.15 % (0.33 /s) and 0.2 % (0.17 /s) above arm B.
+3. Right: at 0.33 /s the first-token time is 124 ms at the median and 149 ms at the 90th percentile (A: 142,
+   B: 202); at 0.17 /s 97 and 105 ms.
+- With the KV loaded ahead of time, the first token after prefill's answer comes as fast as with the 20 GiB
+  pool; the 60 ms that B adds at the 90th percentile at 0.33 /s is the load from host RAM, and D removes
+  none of it yet because its load starts too late (above).
+- TPOT does not follow: C's mean is not below B's at either rate, and A, B, C, D are within 1.4 % of each
+  other at 0.33 /s and 0.5 % at 0.17 /s. The run-to-run spread of these runs with the switches has not been
+  measured (no arm was run twice), so differences of this size are not attributed to the arms.
+- Figures `results/fig_d15_arms.png` and `results/fig_d15_arms_timeline.png` now show only the runs with the
+  switches, arms A-D.
+
+**D14's simulation again with other load times (Jiaxuan, Dec 9 2026; offline from `results/d14/base.jsonl`,
+no GPU run).** `scripts/fig_d14.py` now takes `--fixed-ms` and `--other-s-per-gib` (defaults = D14 as drawn:
+34 ms + GiB x (1/link + 0.015 s), D5's fit on an idle engine; of the 34 ms a part is the one output token of
+D5's test request). The 1,357 turns with earlier KV of the measured 30 minutes; a turn is late when the load
+of its earlier KV is longer than the time prefill took for it:
+
+| load time of the earlier KV | link | load p50 / p90, ms | late turns | late by p50 / p90 / max, ms |
+|---|---|---|---|---|
+| ideal: the copy only, GiB / link speed (`results/fig_d14_ideal.png`) | 11.5 GiB/s (measured) | 64 / 144 | 170 (12.5 %) | 55 / 79 / 92 |
+| | 23 GiB/s (assumed) | 32 / 72 | 41 (3.0 %) | 7 / 11 / 13 |
+| | 46 GiB/s (assumed) | 16 / 36 | 0 | |
+| the copy + one scheduler step (19 ms) | 11.5 | 83 / 163 | 197 (14.5 %) | 67 / 97 / 111 |
+| | 23 | 51 / 91 | 98 (7.2 %) | 17 / 29 / 32 |
+| | 46 | 35 / 55 | 0 | |
+| D14 as drawn: 34 ms + 15 ms per GiB besides the copy | 11.5 | 109 / 202 | 254 (18.7 %) | 89 / 137 / 154 |
+| | 23 | 77 / 131 | 168 (12.4 %) | 45 / 66 / 73 |
+| | 46 | 61 / 95 | 112 (8.3 %) | 20 / 33 / 35 |
+| fixed part about 90 ms (my estimate for the one-token request with the three switches) | 11.5 | 165 / 258 | 476 (35.1 %) | 62 / 186 / 210 |
+| fixed part about 170 ms (the one-token request under load, before the switches) | 11.5 | 245 / 338 | 731 (53.9 %) | 104 / 256 / 290 |
+
+- The GPU memory lines do not depend on the load time: "JIT simulated" is 32.6 GiB on average over the
+  three engines in every row (in use 32.2 GiB; the baseline holds 60 GiB).
+- With an ideal load the late turns at this machine's link are the ones whose earlier KV is large against
+  the time prefill needs: the link is then the limit (12.5 % late; 3.0 % at twice the speed, none at four
+  times). With the fixed part of today's load path the fixed part is the limit and a faster link helps
+  little (35 % -> 22 % from 11.5 to 46 GiB/s at 90 ms).
+- The 34 ms of D14 came from an idle engine, where a scheduler step takes 1-2 ms; under load the same
+  number of steps takes about 150 ms (the stage times above). D14's 18.7 % was therefore too low for the
+  load path as it was, and too high for an ideal one.
+
+**The simulation also sets decode's memory limit (Jiaxuan, Dec 9 2026; offline, same log).** Just-in-time
+loading has two halves: loading the KV in time, and adjusting how much GPU memory decode may use for KV. The
+second half was not in the simulation. Rule given by Jiaxuan: raise the limit at once when the predicted need
+does not fit, lower it only after 3 s, always keep a 15 % margin. As simulated (`sim_jit.limit_line`,
+`fig_d14.py --limit --limit-margin 0.15 --limit-hold-s 3`):
+- predicted need of a decode engine = the KV of the requests it is decoding + the whole prompt KV of every
+  request from the moment the request is sent to prefill until decode starts on it (the prompt length is
+  known on arrival; output tokens are counted as they are generated);
+- limit = 1.15 x the largest predicted need of the last 3 s, never above the engine's 20 GiB pool.
+Figure `results/fig_d14_jit_limit.png` (ideal load time, as above; drawn with `--no-link-lines`: the memory
+panels have no line per link speed, because the three lie on each other and on "in use" - the KV that is loaded
+and waits is 0.34-0.36 GiB of 32 GiB - so the link speed appears only in the last panel), numbers
+`results/d14/jit_limit_summary.json`:
+
+| | decode 0 | decode 1 | decode 2 | sum |
+|---|---|---|---|---|
+| held by the baseline, GiB | 20 | 20 | 20 | 60 |
+| in use, mean, GiB | 11.7 | 14.2 | 6.4 | 32.2 |
+| predicted need, mean, GiB | 12.0 | 14.6 | 6.7 | 33.3 |
+| limit, mean, GiB | 13.8 | 15.9 | 8.6 | 38.4 |
+| limit at the 20 GiB pool, share of the time | 26 % | 50 % | 3 % | |
+| limit raised, GiB per minute (lowered: about the same) | 9.5 | 7.6 | 13.9 | 31.1 |
+
+- 21.6 of the 60 GiB (36 %) are not held on average; the limit is 6.1 GiB (19 %) above what is in use, of
+  which 15 % is the margin and the rest the 3 s before it is lowered and the prompts counted ahead.
+- The limit cannot follow the need above the pool: decode 1 is at 20 GiB half of the time (it was full with
+  a growing queue in the logged run), and there the 15 % margin does not exist.
+- Not in the simulation: the time it takes to raise the limit (D5: usable about 10 ms
+  after the limit is raised, mapping about 2.5 ms per GiB), what the other workload does when memory is taken
+  back, and requests whose output grows faster than the margin covers between two adjustments.
+
+**Figures for the stages that had tables only (Jiaxuan, Dec 9 2026; no new run, all drawn from the result
+files by `scripts/fig_summary.py`).**
+- `results/fig_step0.png`: D1 / D8 prefill time by prompt length (14B and 8B); D3 / D4 prefill's answer to
+  decode's first token for the three transfer paths, stock decode and decode under kvcached; D5 load from
+  decode's host RAM (line through the mapped points: 35 ms + 102 ms per GiB) and prefill time of a new turn
+  against that load.
+- `results/fig_queue_point.png`: D6 and D8 queue runs over time in 30 s windows (`scripts/windows.py`). The
+  marked start of the queue is the first window from which the mean number waiting on decode stays at 0.5
+  or more for three windows: 0.9 requests/s with 6 running (14B, 8 GiB pool), 3.2 requests/s with 23 running
+  (8B, 20 GiB pool).
+- `results/fig_d9_early.png`: D9, time to first token of the five ways to serve a turn on NIXL pull.
+- `results/fig_d13_copy.png`: D13 copy speeds (`results/d13/idle.json`), host RAM to several GPUs at once
+  (`multi.json`), and the decode slowdown during copies. The slowdown bars are the values recorded in D13
+  above, not recomputed by the script.
+- `results/fig_d15_stages.png`: D15, runs e033_off, f033_lookup, f033_promote, f033_store: arrival to first
+  scheduling, lookup time, requests that compute 1,024 or more prompt tokens on decode, longest scheduler
+  step, TPOT.
+- D12 has predictions only; it was not run (D13 followed), so it has no figure.
+
+**The public-trace segments with the three switches (Jiaxuan: "run it", Dec 9 2026).** So far the trace segments
+of Experiment 2 have arms A, B, C only, all run before the switches; arm D was stopped after the two
+constructed-load rates and never reached them. Now arms A, B, C, D with the three switches on decode
+(`scripts/d15_trace2.sh`, tags g1080_* and g1200n_*), on the two segments whose pool is clearly below
+20 GiB: trace time 1,080-1,200 s (with the 15 s after it; 46 measured requests, 16 with earlier KV) and
+1,200-1,320 s (without; 75 measured, 38 with earlier KV). Same pools as before (10.9 and 15.5 GiB, from
+t1080_A and t1200n_A), same replay options and oracle lead; between an old run and its new run only the
+switches change, between the new arms only the pool and the early load. 1 prefill on GPU 0, 1 decode on
+GPU 3, LMCache host-RAM pool 256 GiB (310 GiB of host RAM free before the start), 8 runs of about 8.5 minutes.
+
+Prediction (written 02:34 UTC Dec 9, before the first of these runs; not changed afterwards). "Gap" is prefill's
+answer to decode's first token over the measured turns with earlier KV; it is inside TPOT here because the
+first token comes from prefill.
+1. All eight runs are valid (no failed request, no preemption, KV gauge under 98 % of the pool, nothing
+   evicted from LMCache).
+2. Arm A with the switches against arm A before: gap median lower by 50-110 ms in both segments (before:
+   295 and 328 ms); TPOT median over requests lower by 1-6 % (before: 19.81 and 22.93 ms). I make no
+   prediction for the TPOT mean of the first segment, which a few short answers dominate (p99 117 ms).
+3. TPOT, new arms against new arm A: B, C and D within 2 % of A at the median and in the token-weighted mean,
+   in both segments.
+4. Gap, new arms: C's median not above A's by more than 20 ms. B's median within 30 ms of A's and B's p90
+   above A's by 0-80 ms. D's median between C's and B's + 30 ms.
+5. Arm C: at least 95 % of the pre-loads finish before decode receives the turn; pre-load duration median
+   120-190 ms (before: 229 and 264 ms).
+6. Arm D: 30-70 % of the pre-loads finish after prefill's answer (prefill took 233 ms at the median over all
+   measured requests before, less for turns whose earlier KV prefill finds in LMCache), late by less than
+   100 ms at the median.
+7. The store wait (up to 200 ms for chunks prefill has not stored yet) runs to its full 200 ms for fewer
+   than 10 % of the requests decode receives. Trace prompts are not multiples of the 256-token chunk as the
+   constructed ones are; the switch counts whole chunks only, so the last partial chunk should not trigger it.

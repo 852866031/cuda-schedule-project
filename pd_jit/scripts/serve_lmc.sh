@@ -24,12 +24,21 @@ P_GPU=${P_GPU:-0}; D_GPU0=${D_GPU0:-1}; P_PORT=${P_PORT:-8100}; D_PORT0=${D_PORT
 L1_GB=${L1_GB:-256}                 # host RAM for KV; the machine has 334 GiB, 327 GiB free before the run
 D_KV=${D_KV:-20G}                   # decode KV pool, as in D10
 LMC_EXTRA=${LMC_EXTRA:-'"lmcache.mp.mq_timeout": 300'}
-CFG='{"kv_connector":"LMCacheMPConnector","kv_role":"kv_both","kv_connector_extra_config":{"lmcache.mp.host":"'${LMC_HOST:-tcp://localhost}'","lmcache.mp.port":'$LMC_PORT','$LMC_EXTRA'}}'
+# KV_MODULE=timed_lmc_connector runs the same connector with time stamps (scripts/timed_lmc_connector.py);
+# each engine then writes logs/timed_<tag>.<role>.<pid>.jsonl
+KV_NAME='"kv_connector":"LMCacheMPConnector"'
+if [[ -n ${KV_MODULE:-} ]]; then
+  KV_NAME='"kv_connector":"'${KV_CLASS:-TimedLMCacheMPConnector}'","kv_connector_module_path":"'$KV_MODULE'"'
+  export PYTHONPATH="$PDJIT/scripts${PYTHONPATH:+:$PYTHONPATH}"
+fi
+CFG='{'$KV_NAME',"kv_role":"kv_both","kv_connector_extra_config":{"lmcache.mp.host":"'${LMC_HOST:-tcp://localhost}'","lmcache.mp.port":'$LMC_PORT','$LMC_EXTRA'}}'
 
 start() {  # start <tag> <gpus> <cmd...>
   local tag=$1 gpus=$2; shift 2
   local log="$LOGS/$tag.log"
   { echo "# $(date -Is) tag=$tag gpus=$gpus"; echo "# $*"; } > "$log"
+  [[ -n ${KV_MODULE:-} ]] && { rm -f "$LOGS/timed_$tag".*.jsonl; export TIMED_LMC_LOG="$LOGS/timed_$tag"; }
+  export LMC_ENGINE_TAG=$tag   # read by timed_lmc_connector.py: its JIT_* switches apply to decode engines (d*) only
   CUDA_VISIBLE_DEVICES=$gpus setsid nohup "$@" >> "$log" 2>&1 &
   echo $! > "$LOGS/$tag.pid"
   echo "started $tag pid $(cat "$LOGS/$tag.pid") log $log"

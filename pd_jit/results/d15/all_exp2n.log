@@ -1,0 +1,96 @@
+started lmc pid 58191 log /home/jiaxuan_chen/cuda-schedule-project/pd_jit/logs/lmc.log
+started p0 pid 58384 log /home/jiaxuan_chen/cuda-schedule-project/pd_jit/logs/p0.log
+started d1 pid 58388 log /home/jiaxuan_chen/cuda-schedule-project/pd_jit/logs/d1.log
+p0 ready after 89 s
+d1 ready after 0 s
+fill: 141 requests (836104 tokens) through prefill only in 46 s, 0 errors
+148 requests (75 measured), trace time 1020 .. 1318 s; T0 = 1796770631.061; decode engines 1
+  t =    1047 s  done 10/148  errors 0
+  t =    1078 s  done 24/148  errors 0
+  t =    1108 s  done 31/148  errors 0
+  t =    1138 s  done 47/148  errors 0
+  t =    1168 s  done 58/148  errors 0
+  t =    1198 s  done 68/148  errors 0
+  t =    1228 s  done 85/148  errors 0
+  t =    1258 s  done 99/148  errors 0
+  t =    1288 s  done 119/148  errors 0
+  t =    1318 s  done 139/148  errors 0
+  t =    1348 s  done 144/148  errors 0
+  t =    1378 s  done 146/148  errors 0
+  t =    1408 s  done 146/148  errors 0
+  t =    1437 s  done 148/148  errors 0
+finished: 148 requests, 0 with an error
+done t1200n_A
+t1200n_A: pool 20 GiB, 75 measured of 148, errors 0, valid True
+  KV in use, GiB: gauge peak 13.28 (measured part 13.28, mean 6.76); log peak 13.42 (measured part 13.42, mean 6.79); peak / pool 0.67
+  next pool (peak + 15 %): 15.5 GiB = 16642998272 bytes
+  preemptions 0, LMCache evicted chunks 0 (pool holds 151.5 GiB), sent late max 0.11 s, samples with waiting > 0: 5.0 %, running max 14
+  prefill answer -> first token, ms p50/p90/max: all 263/393/528; with earlier KV (n=38) 328/406/528; without (n=37) 239/329/440
+  TPOT (prefill's answer -> last token, per token after the first; decode's load included), ms: mean 23.69 p50 22.93 p90 27.74 p99 39.20; token-weighted 21.35
+  decode ms/token p50 22.3 p90 23.6; send -> first token ms p50 232 p90 861; send -> last token ms p50 12632 p90 41062; prefill ms p50 232 p90 861
+  decode: cached share of prompt tokens 96.3 %; whole run: 178400 tokens from its own GPU cache, 681456 from LMCache, of 897067
+started lmc pid 61308 log /home/jiaxuan_chen/cuda-schedule-project/pd_jit/logs/lmc.log
+started p0 pid 61580 log /home/jiaxuan_chen/cuda-schedule-project/pd_jit/logs/p0.log
+started d1 pid 61584 log /home/jiaxuan_chen/cuda-schedule-project/pd_jit/logs/d1.log
+p0 ready after 89 s
+d1 ready after 0 s
+fill: 141 requests (836104 tokens) through prefill only in 46 s, 0 errors
+148 requests (75 measured), trace time 1020 .. 1318 s; T0 = 1796771227.897; decode engines 1
+  t =    1047 s  done 10/148  errors 0
+  t =    1078 s  done 24/148  errors 0
+  t =    1108 s  done 31/148  errors 0
+  t =    1138 s  done 47/148  errors 0
+  t =    1168 s  done 58/148  errors 0
+  t =    1198 s  done 68/148  errors 0
+  t =    1228 s  done 85/148  errors 0
+  t =    1258 s  done 99/148  errors 0
+  t =    1288 s  done 119/148  errors 0
+  t =    1318 s  done 139/148  errors 0
+  t =    1348 s  done 144/148  errors 0
+  t =    1378 s  done 146/148  errors 0
+  t =    1408 s  done 146/148  errors 0
+  t =    1437 s  done 148/148  errors 0
+finished: 148 requests, 0 with an error
+done t1200n_B
+t1200n_B: pool 15.5 GiB, 75 measured of 148, errors 0, valid True
+  KV in use, GiB: gauge peak 13.28 (measured part 13.28, mean 6.77); log peak 13.42 (measured part 13.42, mean 6.79); peak / pool 0.87
+  next pool (peak + 15 %): 15.5 GiB = 16642998272 bytes
+  preemptions 0, LMCache evicted chunks 0 (pool holds 151.6 GiB), sent late max 0.10 s, samples with waiting > 0: 6.3 %, running max 14
+  prefill answer -> first token, ms p50/p90/max: all 280/399/556; with earlier KV (n=38) 354/407/556; without (n=37) 249/325/439
+  TPOT (prefill's answer -> last token, per token after the first; decode's load included), ms: mean 23.72 p50 22.96 p90 28.23 p99 38.63; token-weighted 21.36
+  decode ms/token p50 22.3 p90 23.6; send -> first token ms p50 233 p90 867; send -> last token ms p50 12677 p90 41076; prefill ms p50 233 p90 867
+  decode: cached share of prompt tokens 97.1 %; whole run: 140224 tokens from its own GPU cache, 725088 from LMCache, of 897067
+started lmc pid 63570 log /home/jiaxuan_chen/cuda-schedule-project/pd_jit/logs/lmc.log
+started p0 pid 63807 log /home/jiaxuan_chen/cuda-schedule-project/pd_jit/logs/p0.log
+started d1 pid 63811 log /home/jiaxuan_chen/cuda-schedule-project/pd_jit/logs/d1.log
+p0 ready after 89 s
+d1 ready after 0 s
+fill: 141 requests (836104 tokens) through prefill only in 46 s, 0 errors
+148 requests (75 measured), trace time 1020 .. 1318 s; T0 = 1796771824.863; decode engines 1
+  t =    1047 s  done 10/148  errors 0
+  t =    1078 s  done 24/148  errors 0
+  t =    1108 s  done 31/148  errors 0
+  t =    1138 s  done 47/148  errors 0
+  t =    1168 s  done 59/148  errors 0
+  t =    1198 s  done 68/148  errors 0
+  t =    1228 s  done 85/148  errors 0
+  t =    1258 s  done 99/148  errors 0
+  t =    1288 s  done 119/148  errors 0
+  t =    1318 s  done 139/148  errors 0
+  t =    1348 s  done 144/148  errors 0
+  t =    1378 s  done 146/148  errors 0
+  t =    1408 s  done 146/148  errors 0
+  t =    1437 s  done 148/148  errors 0
+finished: 148 requests, 0 with an error
+done t1200n_C
+t1200n_C: pool 15.5 GiB, 75 measured of 148, errors 0, valid True
+  KV in use, GiB: gauge peak 13.27 (measured part 13.27, mean 6.82); log peak 13.41 (measured part 13.41, mean 6.82); peak / pool 0.87
+  next pool (peak + 15 %): 15.5 GiB = 16642998272 bytes
+  preemptions 0, LMCache evicted chunks 0 (pool holds 151.5 GiB), sent late max 0.11 s, samples with waiting > 0: 7.8 %, running max 14
+  prefill answer -> first token, ms p50/p90/max: all 251/343/443; with earlier KV (n=38) 253/353/383; without (n=37) 240/332/443
+  TPOT (prefill's answer -> last token, per token after the first; decode's load included), ms: mean 23.50 p50 22.96 p90 26.64 p99 37.37; token-weighted 21.39
+  decode ms/token p50 22.5 p90 23.7; send -> first token ms p50 236 p90 872; send -> last token ms p50 12708 p90 41172; prefill ms p50 236 p90 872
+  decode: cached share of prompt tokens 96.1 %; whole run: 567824 tokens from its own GPU cache, 717827 from LMCache, of 1321515
+  pre-loads: 38 sent for 38 turns with earlier KV, 0 skipped, errors 0; cached share 99.8 %; duration ms p50 264 p90 357 max 389; finished after the turn was sent: 0, after prefill's answer: 0 (by ms p50 - max -), after decode got the turn: 0
+./d15_segment.sh: line 22: d15.sh: command not found
+ALL DONE 2026-12-08T23:41:30+00:00

@@ -1,0 +1,33 @@
+started lmc pid 73710 log /home/jiaxuan_chen/cuda-schedule-project/pd_jit/logs/lmc.log
+started p0 pid 73787 log /home/jiaxuan_chen/cuda-schedule-project/pd_jit/logs/p0.log
+started d1 pid 73792 log /home/jiaxuan_chen/cuda-schedule-project/pd_jit/logs/d1.log
+p0 ready after 64 s
+d1 ready after 0 s
+rate 0.33 /s, warm-up 90 s, measured 120 s, cool-down 15 s; T0 = 1796774621.250; oracle False, jit False
+finished: 63 sessions, 338 turns ok, 0 with an error, 229 s
+done e033_off
+e033_off: pool 20 GiB, 202 measured of 338, errors 0, valid True
+  KV in use, GiB: gauge peak 13.67 (measured part 13.67, mean 7.78); log peak 13.65 (measured part 13.65, mean 7.51); peak / pool 0.68
+  next pool (peak + 15 %): 15.8 GiB = 16965120819 bytes
+  preemptions 0, LMCache evicted chunks 0 (pool holds 64.4 GiB), sent late max 0.00 s, samples with waiting > 0: 24.3 %, running max 16
+  prefill answer -> first token, ms p50/p90/max: all 214/367/419; with earlier KV (n=165) 204/275/419; without (n=37) 367/402/419
+  TPOT (prefill's answer -> last token, per token after the first; decode's load included), ms: mean 21.61 p50 21.86 p90 24.01 p99 24.77; token-weighted 21.61
+  decode ms/token p50 20.9 p90 23.0; send -> first token ms p50 314 p90 700; send -> last token ms p50 5706 p90 6351; prefill ms p50 99 p90 340
+  decode: cached share of prompt tokens 95.5 %; whole run: 1577680 tokens from its own GPU cache, 309746 from LMCache, of 1991168
+started lmc pid 76240 log /home/jiaxuan_chen/cuda-schedule-project/pd_jit/logs/lmc.log
+started p0 pid 76397 log /home/jiaxuan_chen/cuda-schedule-project/pd_jit/logs/p0.log
+started d1 pid 76402 log /home/jiaxuan_chen/cuda-schedule-project/pd_jit/logs/d1.log
+p0 ready after 65 s
+d1 ready after 0 s
+rate 0.33 /s, warm-up 90 s, measured 120 s, cool-down 15 s; T0 = 1796774953.844; oracle False, jit False
+finished: 63 sessions, 338 turns ok, 0 with an error, 229 s
+done e033_on
+e033_on: pool 20 GiB, 202 measured of 338, errors 0, valid True
+  KV in use, GiB: gauge peak 13.22 (measured part 13.22, mean 7.76); log peak 13.21 (measured part 13.21, mean 7.49); peak / pool 0.66
+  next pool (peak + 15 %): 15.2 GiB = 16320875724 bytes
+  preemptions 0, LMCache evicted chunks 0 (pool holds 64.4 GiB), sent late max 0.00 s, samples with waiting > 0: 25.1 %, running max 15
+  prefill answer -> first token, ms p50/p90/max: all 221/362/428; with earlier KV (n=165) 210/276/387; without (n=37) 363/407/428
+  TPOT (prefill's answer -> last token, per token after the first; decode's load included), ms: mean 21.62 p50 21.93 p90 23.74 p99 24.34; token-weighted 21.62
+  decode ms/token p50 21.0 p90 22.7; send -> first token ms p50 319 p90 693; send -> last token ms p50 5747 p90 6226; prefill ms p50 102 p90 318
+  decode: cached share of prompt tokens 95.3 %; whole run: 1577872 tokens from its own GPU cache, 315695 from LMCache, of 1991168
+ALL DONE 2026-12-09T00:13:32+00:00

@@ -66,6 +66,29 @@ def lines(reqs, grid, t0, link, bpt, fixed_ms=34.0, other=0.015, pool=None, wait
     return use, use + pre
 
 
+def limit_line(reqs, grid, t0, bpt, pool=None, margin=0.15, hold_s=3.0):
+    """(predicted need, memory limit) in GiB on the time grid for one decode engine: just-in-time loading also sets
+    how much GPU memory decode may use for KV.
+    need   the KV of the requests being decoded (as 'in use') + the whole prompt KV of every request from the moment
+           it is sent to prefill until decode starts on it. The prompt length is known on arrival: the earlier part
+           is loaded from host RAM, the rest comes from prefill. Output tokens are counted as they are generated.
+    limit  (1 + margin) x the largest need of the last hold_s seconds: raised at once when the predicted need
+           rises, lowered only after the need has been lower for hold_s. Neither line goes above pool."""
+    use = np.zeros_like(grid); ahead = np.zeros_like(grid)
+    for r in reqs:
+        s, f, e = r["t_send"] - t0, r["t_first"] - t0, r["t_last"] - t0
+        m = (grid >= f) & (grid < e)
+        use[m] += (r["prompt_tokens"] + r["n_out"] * (grid[m] - f) / max(e - f, 1e-6)) * bpt
+        ahead[(grid >= s) & (grid < f)] += r["prompt_tokens"] * bpt
+    need = use + ahead
+    if pool is not None: need = np.minimum(need, pool)
+    k = max(0, int(round(hold_s / (grid[1] - grid[0]))))
+    held = np.lib.stride_tricks.sliding_window_view(np.concatenate([np.full(k, need[0]), need]), k + 1).max(axis=1)
+    lim = (1 + margin) * held
+    if pool is not None: lim = np.minimum(lim, pool)
+    return need, lim
+
+
 def lateness_ms(rows, link, bpt, fixed_ms=34.0, other=0.015):
     """per turn with earlier KV: (send time, load ms - time prefill took in ms); positive = late"""
     later = [r for r in rows if r["earlier_tokens"]]

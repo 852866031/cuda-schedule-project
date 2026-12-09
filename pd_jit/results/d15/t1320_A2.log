@@ -1,0 +1,28 @@
+# 2026-12-08T23:02:22+00:00 tag=t1320_A2 pool=20G kind=trace args=--from-s 1320 --until-s 1440 --warmup-s 180 --cooldown-s 15 --fill-s 300 --first-from-prefill
+fill: 144 requests (909327 tokens) through prefill only in 48 s, 0 errors
+177 requests (74 measured), trace time 1141 .. 1453 s; T0 = 1796769856.933; decode engines 1
+  t =    1168 s  done 8/177  errors 0
+  t =    1198 s  done 17/177  errors 0
+  t =    1228 s  done 34/177  errors 0
+  t =    1258 s  done 47/177  errors 0
+  t =    1288 s  done 67/177  errors 0
+  t =    1318 s  done 87/177  errors 0
+  t =    1348 s  done 106/177  errors 0
+  t =    1378 s  done 122/177  errors 0
+  t =    1408 s  done 142/177  errors 0
+  t =    1438 s  done 157/177  errors 0
+  t =    1468 s  done 168/177  errors 0
+  t =    1498 s  done 171/177  errors 0
+  t =    1528 s  done 176/177  errors 0
+  t =    1558 s  done 176/177  errors 0
+  t =    1588 s  done 176/177  errors 0
+  t =    1599 s  done 177/177  errors 0
+finished: 177 requests, 0 with an error
+Mem:             334         274          44           0          18          60
+stopping p0 pgid 55196
+stopping d1 pgid 55200
+stopping lmc pgid 54938
+0, 0 MiB
+1, 0 MiB
+2, 0 MiB
+3, 0 MiB

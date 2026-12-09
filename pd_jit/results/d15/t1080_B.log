@@ -1,0 +1,23 @@
+# 2026-12-08T21:43:14+00:00 tag=t1080_B pool=11703785881 kind=trace args=--from-s 1080 --until-s 1200 --warmup-s 180 --cooldown-s 15 --fill-s 300 --first-from-prefill
+fill: 145 requests (810878 tokens) through prefill only in 47 s, 0 errors
+143 requests (46 measured), trace time 905 .. 1214 s; T0 = 1796765343.539; decode engines 1
+  t =     932 s  done 9/143  errors 0
+  t =     962 s  done 23/143  errors 0
+  t =     992 s  done 32/143  errors 0
+  t =    1022 s  done 51/143  errors 0
+  t =    1052 s  done 68/143  errors 0
+  t =    1082 s  done 86/143  errors 0
+  t =    1112 s  done 90/143  errors 0
+  t =    1142 s  done 108/143  errors 0
+  t =    1172 s  done 121/143  errors 0
+  t =    1202 s  done 129/143  errors 0
+  t =    1231 s  done 143/143  errors 0
+finished: 143 requests, 0 with an error
+Mem:             334         274          44           0          18          60
+stopping p0 pgid 35132
+stopping d1 pgid 35136
+stopping lmc pgid 34955
+0, 0 MiB
+1, 0 MiB
+2, 0 MiB
+3, 0 MiB

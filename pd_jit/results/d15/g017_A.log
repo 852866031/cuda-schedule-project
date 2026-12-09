@@ -1,0 +1,11 @@
+# 2026-12-09T01:03:05+00:00 tag=g017_A pool=20G kind=syn args=--rate 0.17
+rate 0.17 /s, warm-up 90 s, measured 120 s, cool-down 15 s; T0 = 1796778185.927; oracle False, jit False
+finished: 29 sessions, 164 turns ok, 0 with an error, 227 s
+Mem:             334         274          43           0          19          60
+stopping p0 pgid 94001
+stopping d1 pgid 94006
+stopping lmc pgid 93922
+0, 0 MiB
+1, 0 MiB
+2, 0 MiB
+3, 0 MiB

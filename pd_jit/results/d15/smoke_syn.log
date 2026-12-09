@@ -1,0 +1,4 @@
+# 2026-12-08T20:32:46+00:00 tag=smoke_syn pool=20G kind=syn args=--rate 0.4 --warmup-s 15 --measure-s 30 --cooldown-s 0 --oracle --load-fixed-ms 80 --load-ms-per-gib 105 --lead-factor 1.5
+rate 0.4 /s, warm-up 15 s, measured 30 s, cool-down 0 s; T0 = 1796761967.468; oracle True
+finished: 17 sessions, 48 turns ok, 0 with an error, 49 s
+Mem:             334         273          44           0          18          60
