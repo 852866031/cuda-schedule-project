@@ -74,12 +74,12 @@ def pie(ax, r, title):
 
 runs = {t: run(t) for t in ("e033_off", "f033_lookup", "f033_promote", "f033_store")}
 for t, r in runs.items(): print(t, {k: round(v, 1) for k, v in r.items()})
-for i, (tag, title) in enumerate((("e033_off", "Before: where a request's wait on the decode engine goes"), ("f033_lookup", "After change 1: the lookup answer is awaited"),
-                                  ("f033_promote", "After change 2: scheduled when the copy is seen finished"))):
+for i, (tag, title) in enumerate((("e033_off", "Before: where a request's wait on the decode engine goes"), ("f033_lookup", "After fix 1: the scheduler waits for the lookup answer"),
+                                  ("f033_promote", "After fix 2: scheduled as soon as the load is seen done"))):
     fig, ax = plt.subplots(figsize=(9.2, 3.8)); pie(ax, runs[tag], title)
     fig.savefig(f"{a.out_prefix}_{i}.png", dpi=150, bbox_inches="tight"); plt.close(fig)
 fig, axs = plt.subplots(1, 2, figsize=(7.6, 3.9))
-for ax, tag, title in zip(axs, ("f033_promote", "f033_store"), ("Before change 3", "After change 3: decode waits for prefill's store")):
+for ax, tag, title in zip(axs, ("f033_promote", "f033_store"), ("Before fix 3", "After fix 3: decode waits for prefill's store")):
     r = runs[tag]; b = r["big"]; n = r["nall"]
     ax.pie([b, n - b] if b else [n], colors=[COL["copy"], COL["hand"]] if b else [COL["hand"]], startangle=90, counterclock=False,
            wedgeprops=dict(width=0.42, edgecolor="white", linewidth=2))

@@ -206,7 +206,7 @@ tokens − 1). The wait on decode before its first token (queue, load from host 
 
 ### 7.3 Result on the constructed load
 
-All runs below have the three changes of section 7.5. In each, no request failed, decode preempted nothing
+All runs below have the three fixes of section 7.5. In each, no request failed, decode preempted nothing
 and nothing was evicted from host RAM [D15].
 
 ![Constructed load, arms A–D](../pd_jit/results/fig_d15_arms.png)
@@ -237,7 +237,7 @@ measured requests, 0.5 to 0.6 ms of the 20 ms.
 1. **Cutting the pool does not change what a client sees.** TPOT of B is 0.3 % (0.17 /s) and 0.8 %
    (0.33 /s) above A. The time from sending a request to its first token is the same in A and B (228 and
    232 ms at the median, 505 and 504 ms at the 90th percentile, 0.33 /s). No arm was run twice with the
-   changes, so differences of this size are not attributed to the arms.
+   fixes, so differences of this size are not attributed to the arms.
 2. **The smaller pool does cause more loads from host RAM, and at the higher rate they are visible on
    decode.** Over the whole run at 0.33 /s decode loaded 610,318 prompt tokens from LMCache in B against
    402,910 in A. For the turns that have to load, decode's first token comes later: the 90th percentile of
@@ -259,12 +259,12 @@ measured requests, 0.5 to 0.6 ms of the 20 ms.
 
 ### 7.4 Result on the public trace
 
-*To be added when the runs finish:* arms A, B, C, D with the three changes on two 120 s segments of the
+*To be added when the runs finish:* arms A, B, C, D with the three fixes on two 120 s segments of the
 public trace as decode 2 of the 1P3D run saw it (trace time 1,080–1,200 s and 1,200–1,320 s; pools of B, C,
 D 10.9 and 15.5 GiB), as bars and over time, like the two figures above. The prediction is written in
 `pd_jit/PLAN.md` (D15, last entry).
 
-Arms A, B, C were run on these segments before the changes of section 7.5; those numbers are in D15 and are
+Arms A, B, C were run on these segments before the fixes of section 7.5; those numbers are in D15 and are
 not repeated here, because the load path has changed since.
 
 ### 7.5 What had to be worked around in vLLM and LMCache
@@ -276,25 +276,30 @@ timers added to the engine's scheduler and worker; ③ is the LMCache server's o
 
 **Before: the copy itself (③) is 15 of 153 ms.**
 
-<img src="../pd_jit/results/fig_d15_pie_0.png" width="85%" alt="Before the changes">
+<img src="../pd_jit/results/fig_d15_pie_0.png" width="85%" alt="Before the fixes">
 
-**Problem 1 (①): the scheduler asks LMCache which KV it has and looks for the answer once per scheduler
-step** (a step is about 19 ms). Change 1 waits for the answer for up to 5 ms: 43 → 4 ms.
+**Problem 1 (①).** The scheduler asks LMCache which KV it has and looks for the answer only once per
+scheduler step (about 19 ms): 43 ms.
 
-<img src="../pd_jit/results/fig_d15_pie_1.png" width="85%" alt="After change 1">
+**Fix 1.** The scheduler waits for the answer, for up to 5 ms: 43 → 4 ms.
 
-**Problem 2 (⑤): after the load is reported done, the request waits two more steps to be scheduled.**
-Change 2 schedules it as soon as the load is seen done: 42 → 0 ms.
+<img src="../pd_jit/results/fig_d15_pie_1.png" width="85%" alt="After fix 1">
 
-<img src="../pd_jit/results/fig_d15_pie_2.png" width="85%" alt="After change 2">
+**Problem 2 (⑤).** After the load is reported done, the request waits two more steps to be scheduled: 41 ms.
 
-**Problem 3: prefill's answer can come before its KV is in host RAM.** Decode then computes the prompt
-again, in one long step that holds up every request being decoded. Change 3 has decode ask again for up to
-200 ms: 53 → 0 requests of 338, longest scheduler step 186 → 31 ms, TPOT 21.37 → 20.19 ms (−5.5 %).
+**Fix 2.** The request is scheduled as soon as the load is seen done: 41 → 0 ms.
 
-<img src="../pd_jit/results/fig_d15_pie_3.png" width="70%" alt="Change 3">
+<img src="../pd_jit/results/fig_d15_pie_2.png" width="85%" alt="After fix 2">
 
-**What is left:** 74 ms after the three changes, of which 45 ms are ④: the engine waits that much longer for
+**Problem 3.** Prefill's answer can come before its KV is in host RAM. Decode then computes the prompt
+again, in one long step that holds up every request being decoded: 53 requests of 338.
+
+**Fix 3.** Decode asks again for up to 200 ms: 53 → 0 requests, longest scheduler step 186 → 31 ms, TPOT
+21.37 → 20.19 ms (−5.5 %).
+
+<img src="../pd_jit/results/fig_d15_pie_3.png" width="70%" alt="Before and after fix 3">
+
+**What is left:** 74 ms after the three fixes, of which 45 ms are ④: the engine waits that much longer for
 LMCache's "load done" than the copy takes. Whether this is before or after the copy is not known.
 
 Worked around, not fixed:
@@ -311,11 +316,11 @@ From the workarounds above. Each item is something the available software does n
 | missing | what it would replace | what is measured about it |
 |---|---|---|
 | A load call that takes a session's tokens, copies them into decode's GPU memory and holds them until the turn arrives, with no forward pass | the one-token request | the one-token request takes 99–124 ms under load; a load of the same KV with nothing else running is 31 ms + 103 ms per GiB [D15] |
-| A store that knows sessions: which KV belongs to a session, where it is, and that it is wanted until the session ends | a hash lookup per request, and least-recently-used eviction | lookup 3–4 ms per request after change 1 [D15]; in the 1P3D run KV idle for more than 300 s was almost never still there (1–4 % reused) [D14] |
+| A store that knows sessions: which KV belongs to a session, where it is, and that it is wanted until the session ends | a hash lookup per request, and least-recently-used eviction | lookup 3–4 ms per request after fix 1 [D15]; in the 1P3D run KV idle for more than 300 s was almost never still there (1–4 % reused) [D14] |
 | A KV limit that can be changed while serving and works with a host-RAM store shared by all engines | one static pool per run | usable about 10 ms after the limit is raised, under kvcached with its own host-RAM tier [D5]; not available together with the shared store |
 | A signal from prefill to decode when a prompt's KV is in the store | polling for up to 200 ms | removes the recomputation on decode: TPOT −5.5 % [D15] |
 | KV of generated tokens and of partial chunks in the store | prefill computing the last answer again | 256 tokens per turn in the constructed load [D15] |
-| The scheduler taking a request as soon as its copy is done | two scheduler steps, about 40 ms | change 2 [D15] |
+| The scheduler taking a request as soon as its copy is done | two scheduler steps, about 40 ms | fix 2 [D15] |
 
 The first three decide whether the idea can run as designed; the others are smaller.
 
@@ -357,8 +362,8 @@ Not shown:
 - A limit that moves while the engine serves. Question 1's limit moves every few seconds; question 2's pool
   is fixed per run and sized from that run's own peak.
 - The freed GPU memory used by a second workload.
-- The run-to-run spread of the runs with the three changes; no arm was run twice.
-- Rates above 0.33 new sessions/s with the changes.
+- The run-to-run spread of the runs with the three fixes; no arm was run twice.
+- Rates above 0.33 new sessions/s with the fixes.
 - A second run of the 1P3D baseline.
 
 Next:
