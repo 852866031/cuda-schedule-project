@@ -187,6 +187,12 @@ here is simulated.
    prompt tokens from there (24.4 % from host RAM, 48.1 % computed). How small the pool could be without
    losing this was not measured.
 
+**Why so little is in use on prefill:** a request stays on prefill for 0.42 s on average (median 0.25 s)
+and on its decode engine for 33.9 s (median 16.1 s), queues included. So 0.67 requests are on prefill at
+a time on average, and 49 on the three decode engines together [D14, request log].
+
+![How long a request stays on prefill and on decode](../pd_jit/results/fig_d14_stay.png)
+
 ## 7. Question 2: does decode keep its performance with just enough GPU memory?
 
 ### 7.1 Why a static limit per segment
