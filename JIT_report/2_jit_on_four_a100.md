@@ -272,7 +272,9 @@ not repeated here, because the load path has changed since.
 The pies show one request as the decode engine (vLLM) sees it: from its arrival at the engine to its first
 scheduling, mean of the requests in the measured 120 s (constructed load, 0.33 new sessions/s, 20 GiB pool,
 no early load) [D15]. The five parts are in time order and each says who waits for whom. ①, ②, ④, ⑤ are
-timers added to the engine's scheduler and worker; ③ is the LMCache server's own copy timer.
+timers added to the engine's scheduler and worker; ③ is the LMCache server's own copy timer. ④ is the time
+from handing the load to LMCache until the engine sees it finished, minus ③: the request to the server, the
+server finding the chunks, its reply, and the engine noticing the reply at its next pass.
 
 Stock, this wait is 153 ms, and 43 ms of it are ①: the scheduler looks for LMCache's lookup answer once
 per step. In every run shown here the scheduler waits for that answer for up to 5 ms instead (① = 4 ms).
@@ -285,8 +287,10 @@ That blocks the scheduler, so it is a setting of these runs and not a fix. The p
 **Problem 1 (⑤).** After the load is reported done, the request is not taken by the next scheduler pass but
 by the one after it (205 of 205 requests): 41 ms.
 
-**Fix 1.** The request is scheduled in the first pass that sees the load done: ⑤ 41 → 0 ms. ④ is 49 → 55 ms
-because it now ends at that pass and no longer at the worker's report. Total 113 → 78 ms.
+**Fix 1.** In each pass the scheduler checks itself whether the load is done and schedules the request in
+that pass: ⑤ 41 → 0 ms, total 113 → 78 ms. The check costs 0.5 ms. ④ is 49 → 55 ms, mostly because the fix
+misses 15 of 204 requests: the worker reports them before the scheduler's check sees them, and they wait
+two passes as before (3.4 ms averaged over all requests).
 
 <img src="../pd_jit/results/fig_d15_pie_1.png" width="100%" alt="After fix 1">
 
