@@ -11,13 +11,12 @@ Nothing is simulated. Sources:
                      and the GPU's used memory (nvidia-smi).
   <prefix>_p0_metrics_after.txt   cache_config_info: the KV pool in tokens.
 
-Panels, all over trace time (0 = end of the warm-up), in bins of --bin-s:
-  1  requests sent to prefill per second.
-  2  requests on the prefill engine: running and waiting (mean of the 0.5 s samples in the bin; the gauges are
-     read at one instant, so a wait shorter than 0.5 s is seen only by chance).
-  3  time on prefill per request: sent -> prefill's answer (client log, mean of the requests sent in the bin), and
-     the part of it spent in vLLM's queue (counter: sum / count of the requests scheduled in the bin).
-  4  GPU memory for KV on prefill: held = the pool vLLM allocated at start; in use = kv_cache_usage_perc x pool,
+Panels, all over trace time (0 = end of the warm-up):
+  1  requests sent to prefill per second, in bins of --bin-s.
+  2  queuing time on prefill per request = vLLM's request_queue_time (arrival at the engine to first scheduling),
+     from the counters _sum and _count. A dot is one 0.5 s sample interval: the queuing time of the requests
+     scheduled in it, their mean when it holds more than one. Line: mean of the requests scheduled in the bin.
+  3  GPU memory for KV on prefill: held = the pool vLLM allocated at start; in use = kv_cache_usage_perc x pool,
      mean and highest sample of the bin."""
 import argparse, csv, json, re
 import numpy as np
@@ -48,18 +47,19 @@ def per_bin(t, v, f):
 
 
 rate = np.histogram(sent, edges)[0] / B
-run_, wait_ = per_bin(st, col("num_requests_running"), np.mean), per_bin(st, col("num_requests_waiting"), np.mean)
-wait_max = per_bin(st, col("num_requests_waiting"), np.max)
-pre_mean = per_bin(sent, pre, np.mean)
-qs, qc = np.interp(edges, st, col("request_queue_time_seconds_sum")), np.interp(edges, st, col("request_queue_time_seconds_count"))
+QS, QC = col("request_queue_time_seconds_sum"), col("request_queue_time_seconds_count")
+qs, qc = np.interp(edges, st, QS), np.interp(edges, st, QC)
 queue_ms = np.where(np.diff(qc) > 0, np.diff(qs) / np.maximum(np.diff(qc), 1e-9) * 1e3, np.nan)
+dn, ds, dt = np.diff(QC), np.diff(QS), st[1:]; iv = (dt >= F) & (dt < T) & (dn > 0)      # sample intervals with requests
+iv_ms = ds[iv] / dn[iv] * 1e3; n_one = int((dn[iv] == 1).sum())
+qtot = (np.interp(T, st, QS) - np.interp(F, st, QS)) / (np.interp(T, st, QC) - np.interp(F, st, QC)) * 1e3
 use = col("kv_cache_usage_perc") * pool
 use_mean, use_max = per_bin(st, use, np.mean), per_bin(st, use, np.max)
 m = (st >= F) & (st < T); w = (sent >= F) & (sent < T)
 gpu = col("gpu0_used")[m] / GIB
 
 plt.rcParams.update({"font.size": 10, "axes.edgecolor": INK2, "axes.labelcolor": INK, "xtick.color": INK2, "ytick.color": INK2})
-fig, axs = plt.subplots(4, 1, figsize=(11, 10.5), sharex=True, gridspec_kw={"hspace": 0.42})
+fig, axs = plt.subplots(3, 1, figsize=(11, 8.6), sharex=True, gridspec_kw={"hspace": 0.42})
 for x in axs:
     x.grid(axis="y", color=GRID, lw=0.8); x.set_axisbelow(True)
     for sp in ("top", "right"): x.spines[sp].set_visible(False)
@@ -69,30 +69,22 @@ x = axs[0]; x.step(mid, rate, where="mid", color=INK, lw=1.4); x.set_ylabel("req
 ttl(x, f"Requests sent to prefill: {w.sum():,} in {T - F:.0f} s, {w.sum() / (T - F):.2f} /s on average")
 
 x = axs[1]
-x.plot(mid, run_, color=BLUE, lw=1.6, label=f"running (mean {col('num_requests_running')[m].mean():.2f})")
-x.plot(mid, wait_, color=ORANGE, lw=1.6, label=f"waiting (mean {col('num_requests_waiting')[m].mean():.2f})")
-x.plot(mid, wait_max, color=ORANGE, lw=0, marker=".", ms=4, alpha=0.6, label=f"waiting, highest sample of the bin (highest {col('num_requests_waiting')[m].max():.0f})")
-x.set_ylabel("requests"); x.set_ylim(0, np.nanmax(wait_max) * 1.3); x.legend(frameon=False, fontsize=9, ncol=3, loc="upper left")
-ttl(x, "Requests on the prefill engine (vLLM's gauges, sampled every 0.5 s)")
+x.plot(dt[iv], iv_ms, color=ORANGE, lw=0, marker=".", ms=4, alpha=0.45,
+       label=f"requests scheduled in one 0.5 s interval (mean if more than one; {n_one:,} of {iv.sum():,} intervals hold one request)")
+x.plot(mid, queue_ms, color=INK, lw=1.6, label=f"mean of the requests scheduled in {B:.0f} s")
+x.set_ylabel("ms per request"); x.set_ylim(0, iv_ms.max() * 1.25); x.legend(frameon=False, fontsize=9, loc="upper left")
+ttl(x, f"Queuing time on prefill (vLLM's request_queue_time): {qtot:.0f} ms per request on average")
 
 x = axs[2]
-x.plot(mid, pre_mean, color=INK, lw=1.6, label=f"sent to prefill → prefill's answer (mean {pre[w].mean():.0f} ms, median {np.median(pre[w]):.0f}, 90th pct {np.percentile(pre[w], 90):.0f})")
-qtot = (np.interp(T, st, col("request_queue_time_seconds_sum")) - np.interp(F, st, col("request_queue_time_seconds_sum"))) / \
-       (np.interp(T, st, col("request_queue_time_seconds_count")) - np.interp(F, st, col("request_queue_time_seconds_count"))) * 1e3
-x.plot(mid, queue_ms, color=ORANGE, lw=1.6, label=f"of which in vLLM's queue (mean {qtot:.0f} ms)")
-x.set_ylabel("ms per request"); x.set_ylim(0, np.nanmax(pre_mean) * 1.4); x.legend(frameon=False, fontsize=9, loc="upper left")
-ttl(x, "Time on prefill per request")
-
-x = axs[3]
 x.axhline(pool, color=RED, lw=1.8); x.text(F + 6, pool - 0.5, f"held: the KV pool, {pool:.1f} GiB (allocated by vLLM at start)", color=RED, fontsize=9, va="top", weight="bold")
 x.fill_between(mid, 0, use_mean, step="mid", color=FILL, alpha=0.55, lw=0, label=f"in use, mean of the bin (mean {use[m].mean():.2f} GiB)")
 x.plot(mid, use_max, color=INK, lw=0, marker=".", ms=4, label=f"in use, highest sample of the bin (highest {use[m].max():.1f} GiB)")
 x.set_ylabel("GiB"); x.set_ylim(0, pool * 1.12); x.legend(frameon=False, fontsize=9, ncol=2, loc="center left", bbox_to_anchor=(0.0, 0.62))
 ttl(x, f"GPU memory for KV on prefill (whole GPU in use: {gpu.min():.1f} GiB of 40, constant)")
 x.set_xlabel(f"trace time, s ({B:.0f} s bins)"); x.set_xlim(F, T)
-fig.suptitle("D14, the prefill engine in the 1 prefill + 3 decode baseline, public trace (Qwen3-8B, A100 40 GB)", x=0.125, y=0.935, ha="left", fontsize=12, color=INK)
+fig.suptitle("D14, the prefill engine in the 1 prefill + 3 decode baseline, public trace (Qwen3-8B, A100 40 GB)", x=0.125, y=0.95, ha="left", fontsize=12, color=INK)
 fig.savefig(a.out, dpi=130, bbox_inches="tight")
 print("wrote", a.out)
-print(f"requests {w.sum()}, prefill ms mean {pre[w].mean():.0f} p50 {np.median(pre[w]):.0f} p90 {np.percentile(pre[w], 90):.0f}; queue mean {qtot:.0f} ms; "
-      f"waiting mean {col('num_requests_waiting')[m].mean():.2f} max {col('num_requests_waiting')[m].max():.0f}, share of samples > 0 {(col('num_requests_waiting')[m] > 0).mean() * 100:.0f} %; "
+print(f"requests {w.sum()}, time on prefill ms mean {pre[w].mean():.0f} p50 {np.median(pre[w]):.0f} p90 {np.percentile(pre[w], 90):.0f}; queue mean {qtot:.0f} ms; "
+      f"intervals with requests {iv.sum()}, with one {n_one}: queue ms p50 {np.median(iv_ms[dn[iv] == 1]):.0f} p90 {np.percentile(iv_ms[dn[iv] == 1], 90):.0f}; longest interval mean {iv_ms.max():.0f} ms; "
       f"KV in use mean {use[m].mean():.2f} GiB max {use[m].max():.2f} of {pool:.2f}; GPU used {gpu.min():.2f}-{gpu.max():.2f} GiB")
