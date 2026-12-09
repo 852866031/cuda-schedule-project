@@ -269,30 +269,29 @@ not repeated here, because the load path has changed since.
 
 ### 7.5 What had to be worked around in vLLM and LMCache
 
-The pies show one request as the decode engine (vLLM) sees it: from its arrival at the engine to its first
-scheduling, mean of the requests in the measured 120 s (constructed load, 0.33 new sessions/s, 20 GiB pool,
-no early load) [D15]. The five parts are in time order (③ happens inside ④) and each says who waits for whom. ①, ②, ④, ⑤ are
-timers added to the engine's scheduler and worker; ③ is the LMCache server's own copy timer. ④ is the time
-from handing the load to LMCache until the engine sees it finished, minus ③: the request to the server, the
-server finding the chunks, its reply, and the engine noticing the reply at its next pass.
+The figures show one request as the decode engine (vLLM) sees it: from its arrival at the engine to its
+first scheduling, mean of the requests in the measured 120 s (constructed load, 0.33 new sessions/s, 20 GiB
+pool, no early load) [D15]. One row per component, so parts that run at the same time are one above the
+other. ①, ②, ④, ⑤ are timers added to the engine's scheduler and worker. ③ is the LMCache server's own
+copy timer; it happens somewhere inside ④, where is not known.
 
 Stock, this wait is 153 ms, and 43 ms of it are ①: the scheduler looks for LMCache's lookup answer once
 per step. In every run shown here the scheduler waits for that answer for up to 5 ms instead (① = 4 ms).
-That blocks the scheduler, so it is a setting of these runs and not a fix. The pies start from there.
+That blocks the scheduler, so it is a setting of these runs and not a fix. The figures start from there.
 
 **Before the fixes: the copy itself (③) is 15 of 113 ms.**
 
-<img src="../pd_jit/results/fig_d15_pie_0.png" width="100%" alt="Before the fixes">
+<img src="../pd_jit/results/fig_d15_wait_0.png" width="100%" alt="Before the fixes">
 
 **Problem 1 (⑤).** After the load is reported done, the request is not taken by the next scheduler pass but
 by the one after it (205 of 205 requests): 41 ms.
 
 **Fix 1.** In each pass the scheduler checks itself whether the load is done and schedules the request in
-that pass: ⑤ 41 → 0 ms, total 113 → 78 ms. The check costs 0.5 ms. ④ is 49 → 55 ms, mostly because the fix
+that pass: ⑤ 41 → 0 ms, total 113 → 78 ms. The check costs 0.5 ms. ④ is 64 → 69 ms, mostly because the fix
 misses 15 of 204 requests: the worker reports them before the scheduler's check sees them, and they wait
 two passes as before (3.4 ms averaged over all requests).
 
-<img src="../pd_jit/results/fig_d15_pie_1.png" width="100%" alt="After fix 1">
+<img src="../pd_jit/results/fig_d15_wait_1.png" width="100%" alt="After fix 1">
 
 **Problem 2.** Prefill's answer can come before its KV is in host RAM. Decode then computes the prompt
 again, in one long step that holds up every request being decoded: 53 requests of 338.
@@ -300,10 +299,10 @@ again, in one long step that holds up every request being decoded: 53 requests o
 **Fix 2.** Decode asks again for up to 200 ms: 53 → 0 requests, longest scheduler step 186 → 31 ms, TPOT
 21.37 → 20.19 ms (−5.5 %).
 
-<img src="../pd_jit/results/fig_d15_pie_2.png" width="70%" alt="Before and after fix 2">
+<img src="../pd_jit/results/fig_d15_wait_2.png" width="70%" alt="Before and after fix 2">
 
-**What is left:** 74 ms after the two fixes, of which 45 ms are ④: the engine waits that much longer for
-LMCache's "load done" than the copy takes. Taken apart from the same logs (`scripts/d15_load_seen.py`):
+**What is left:** 74 ms after the two fixes, of which 64 ms are ④. The copy inside it (③) is 19 ms in that
+run, so the engine waits 45 ms longer for LMCache's "load done" than the copy takes. Taken apart from the same logs (`scripts/d15_load_seen.py`):
 
 - **It does not depend on the size loaded.** Most loads are 0.07 GiB, 6 ms at the link's speed, and are seen
   finished 53–62 ms after the hand-over. Loads of 0.56 GiB take about 45 ms longer, which is the link's speed.
