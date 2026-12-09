@@ -25,10 +25,10 @@ Where each statement comes from is marked:
    growing, and has nothing to give.
 2. **Does decode with just enough GPU memory perform like the baseline in the real environment?**
    On the constructed load, yes: with the KV pool cut to the load's peak need plus 15 % (8.2 GiB instead
-   of 20 GiB at 1 request/s, 17.6 GiB instead of 20 GiB at 2 requests/s), the time per output token is
-   within 0.8 % of the baseline and the time to first token a client sees is the same [D15]. The early
-   load that needs no knowledge of the future is not there yet: it takes 124 ms where prefill takes 99 ms
-   at 2 requests/s. On the public trace the runs are in progress.
+   of 20 GiB at the lower rate, 17.6 GiB instead of 20 GiB at the higher), the time per output token is
+   within 0.8 % of the baseline and the time to first token a client sees is the same [D15]. The
+   just-in-time load is not there yet: it takes 124 ms where prefill takes 99 ms
+   at the higher rate. On the public trace the runs are in progress.
 3. **What is not shown.** The two halves never ran together: the memory saving is simulated with a limit
    that moves every few seconds, and the performance is measured with a pool that is fixed for each run.
    No run changed decode's GPU memory while serving, and the freed memory was not given to another
@@ -38,219 +38,174 @@ Where each statement comes from is marked:
 
 [5090; `coloc_adjust/DESIGN.md` and `reports/1_kv_budget_and_schemes.md`, not measured again here.]
 
-The idea was first tested on one RTX 5090 with only the decode side on a GPU. A decode engine (Llama-3-8B,
-vLLM 0.30.0 under kvcached) kept in GPU memory only the KV of the requests it was decoding; every prompt's
-KV came from a host-RAM store that stood in for the prefill GPU. The load was constructed: 32 sessions, a
-6,144-token context plus 128 new tokens per request, 128 output tokens, with the request rate changed in
-steps. kvcached changed the engine's KV memory limit while it served, and that report found no measurable
-cost against restarting the engine at each limit.
+![The 5090 test: decode only](figures/7a_5090_setup.png)
 
-From it, the definition used here:
+One RTX 5090 ran the decode side only: a decode engine (Llama-3-8B, vLLM 0.30.0 under kvcached), with every
+prompt's KV coming from host RAM in place of a prefill GPU. The load was constructed: 32 sessions, a
+6,144-token context plus 128 new tokens per request, 128 output tokens, the request rate changed in steps.
+kvcached moved the engine's KV limit while it served, at no measurable cost against restarting the engine at
+each limit.
 
-- **Just enough:** the decode GPU holds memory for the KV of the requests it is decoding, plus a margin,
-  not a pool sized for the worst case.
-- **Just in time:** a session's KV from earlier turns stays in host RAM between turns and is loaded into
-  decode's GPU memory when the next turn arrives, early enough that decode does not wait for it.
+The definition that came out of it:
 
-The claim is that both can be had without slowing decode. On the 5090 this was checked with a simulated
-prefill and a constructed load.
+![Just enough](figures/7b_just_enough.png)
+
+![Just in time](figures/7c_just_in_time.png)
+
+- **Just enough:** the decode GPU holds memory for the KV being decoded plus a margin, not a pool sized for
+  the worst case.
+- **Just in time:** between turns a session's KV is in host RAM; it is loaded when the next turn arrives,
+  early enough that decode does not wait.
+
+The claim is that both can be had without slowing decode.
 
 ## 3. The two questions
 
+![Two questions](figures/8_two_questions.png)
+
 1. Under a real production trace, with prefill and decode on separate GPUs, is the unused decode GPU memory
-   that the idea counts on really there?
-2. In that real environment, does decode with just enough GPU memory and just-in-time loading keep its
+   really there?
+2. In that environment, does decode with just enough GPU memory and just-in-time loading keep its
    performance?
 
 ## 4. Loads
 
+Both loads are drawn the same way below: requests arriving, split into later turns and first requests of a
+session, and input tokens arriving, split into a prefix an earlier request already had and new tokens.
+
 ### 4.1 Constructed load
 
-A session is 6 turns. Each prompt is everything before it plus 512 new tokens: 4,096, 4,864, 5,632, 6,400,
-7,168 and 7,936 tokens. Each turn has 256 output tokens, and the next turn is sent 5 s after the previous
-one ends. New sessions arrive by a Poisson process with a fixed seed, so every arm sees the same start
-times.
+A session is 6 turns. Each prompt is everything before it plus 512 new tokens (4,096 tokens in turn 1, up to
+7,936 in turn 6), with 256 output tokens per turn and 5 s between turns. New sessions arrive by a Poisson
+process with a fixed seed, so every arm sees the same start times.
 
-Two rates are used in this report: 0.17 and 0.33 new sessions per second, which is about 1.0 and 2.0
-requests per second once sessions overlap. One run is 90 s of warm-up, 120 s measured and 15 s more in
-which turns are still started: 29 sessions and 164 requests at 0.17 /s (85 measured), 63 sessions and 338
-requests at 0.33 /s (200 measured) [D15].
+Two rates are used, each as its own run: 0.17 and 0.33 new sessions per second. A run is 90 s of warm-up and
+120 s measured. The measured part has 85 requests (0.71 per second) at the lower rate and 200 requests
+(1.67 per second) at the higher [D15].
 
-![Constructed load](../pd_jit/results/fig_trace.png)
-
-*Top left: one session. Top right: sessions overlapping in time. Bottom right: the four rate steps the load
-was designed with; this report uses the first two, each as its own run. Bottom left is an earlier run with
-other rates and is not used here.*
+![Constructed load](../pd_jit/results/fig_load_constructed.png)
 
 ### 4.2 Public trace
 
-Three public traces were looked at. The properties below were checked on the data on Dec 8 2026.
+![Choosing the public trace](figures/9a_trace_choice.png)
 
-| trace | what it has | decision |
-|---|---|---|
-| BurstGPT v2.0 | requests with arrival times and lengths. Only the third file has a session id, on 4.7 % of its rows. No information on which part of a prompt was seen before. | Not used: without sessions there are no earlier turns to load. |
-| AgentX | coding-agent sessions with real reuse of earlier turns. Recorded on the client side: one file per session, no common clock. Input length 142,016 tokens at the median. | Not used: only 13.9 % of its requests fit the model's 40,960-token context, and without a common clock the trace does not say how many requests per second a server received, so there is no rate to scale down to four GPUs. |
-| Qwen-Bailian coder | requests as a serving cluster received them over 120 minutes, with a common clock. Per request: session and parent request, arrival time, input and output length, and the ids of the prompt's 16-token blocks, so the reused prefix is known. | Used. |
+Three public traces were checked on their data.
 
-The Qwen-Bailian coder file has 43,011 requests (5.97 per second) in 26,406 sessions; 54 % of the requests
-are in sessions of more than one request. Input length is 4,540 tokens at the median, 12,776 at the 90th
-percentile and 25,777 at most, so every prompt fits the context unscaled. Output length is 469 tokens at the
-median and 1,789 at the 90th percentile. 66.5 % of the input tokens are a prefix seen before. The time
-between two turns of a session is 118 s at the median and 942 s at the 90th percentile.
+- **BurstGPT v2.0:** only one of its files has a session id, on 4.7 % of its rows.
+- **AgentX:** recorded on the client side, one file per session with no common clock, so it gives no
+  arrival rate to scale down to four GPUs. Input length is 142,016 tokens at the median; 13.9 % of its
+  requests fit the model's 40,960-token context.
+- **Qwen-Bailian coder:** requests as a serving cluster received them over 120 minutes: 43,011 requests
+  (5.97 per second) in 26,406 sessions. Every prompt fits the context (4,540 tokens at the median, 25,777
+  at most). Each request carries the ids of its 16-token blocks, so the reused prefix is known: 66.5 % of
+  the input tokens.
 
-Scaling for four GPUs changes the rate and not the sizes: one session in four is kept, with all its
-requests unchanged. The run uses 30 minutes of it (trace minutes 52–82): 2,866 requests, 1.59 per second,
-1,936 sessions, 39 % later turns [D14].
+![Scaling the trace](figures/9b_trace_scaling.png)
 
-![Public trace, the 30 minutes used](../pd_jit/results/fig_bailian_coder_q4_30min.png)
+The rate is scaled, not the sizes: one session in four is kept with all its requests unchanged, and 30
+minutes are replayed: 2,866 requests, 1.59 per second, 1,936 sessions [D14].
 
-*The 30 minutes used, computed from the trace before any run. The third and fourth panels assume a service
-time, because the trace has no request end times.*
+![Public trace as replayed](../pd_jit/results/fig_load_public.png)
 
 ## 5. Setups
 
-Both setups run Qwen3-8B on stock vLLM 0.30.0 (1.37 GiB of KV per 10,000 tokens). KV is in two places: each
-engine's KV pool in GPU memory, and one LMCache server process (lmcache 0.5.5) that keeps KV in host RAM in
-256-token chunks and is shared by all engines.
+<p>
+<img src="figures/5_setup_1p3d_lmcache.png" width="49%" alt="1P3D">
+<img src="figures/6_setup_1p1d_lmcache.png" width="49%" alt="1P1D">
+</p>
 
-A request takes two steps. The router sends it to the prefill engine, which computes the prompt's KV and
-stores it in the LMCache server. The router then sends it to a decode engine, which looks the prompt up; the
-LMCache server copies the KV it has into that engine's KV pool, and decode computes the rest and generates
-the output. In the runs the load tool is the router.
-
-**1P3D**, for question 1: prefill on GPU 0, decode on GPUs 1–3, each with a 20 GiB KV pool. A session always
-goes to the same decode engine (session number modulo 3).
-
-![1P3D](figures/5_setup_1p3d_lmcache.png)
-
-**1P1D**, for question 2: prefill on GPU 0, decode on GPU 3. The decode KV pool is 20 GiB or just enough,
-set per run. The dashed line is the early load of section 7.2.
-
-![1P1D](figures/6_setup_1p1d_lmcache.png)
-
-Which load ran where:
+Both run Qwen3-8B on stock vLLM 0.30.0. KV is in two places: each engine's KV pool in GPU memory, and one
+LMCache server (lmcache 0.5.5) that keeps KV in host RAM and is shared by all engines. The router sends a
+request to prefill, which stores the prompt's KV in LMCache, then to a decode engine, which gets that KV
+from LMCache and generates the output.
 
 | setup | load | what ran |
 |---|---|---|
-| 1P3D | public trace, 30 minutes | the baseline only, once; just-in-time is simulated from its log |
-| 1P1D | constructed, 0.17 and 0.33 new sessions/s | arms A, B, C, D |
-| 1P1D | public trace as one decode engine of 1P3D saw it, 120 s segments | arms A, B, C before the changes of section 7.5; arms A–D with them are running |
+| 1P3D (left) | public trace, 30 minutes | the baseline, once; the rest is simulated from its log |
+| 1P1D (right) | constructed, two rates | arms A, B, C, D |
+| 1P1D (right) | public trace as one decode engine of 1P3D saw it, 120 s segments | arms A–D, running now |
 
-**Host RAM is assumed unlimited.** The LMCache pool is 256 GiB of the machine's 334 GiB. In every 1P1D run
-the LMCache server evicted nothing; a run that evicted would not have counted [D15]. In the 1P3D run the
-pool was full and kept KV for about five minutes; a prefix evicted before its reuse was computed again by
-prefill [D14]. That changes prefill's work, not the KV decode holds while decoding.
+Host RAM is assumed unlimited: the LMCache pool is 256 GiB, and a 1P1D run counts only if nothing was evicted
+from it [D15].
 
 ## 6. Question 1: is the unused decode GPU memory there?
 
 ### 6.1 Method
 
-The baseline was run once on 1P3D for the 30 minutes of the public trace: 2,866 measured requests, none
-failed [D14]. Everything else is computed from that run's request log [sim]:
+The baseline was run once on 1P3D for the 30 minutes of the public trace [D14]. The just-in-time just-enough
+line is simulated from that run's request log [sim].
 
-- **Held by the baseline:** each decode engine's 20 GiB KV pool, allocated at start. GPU memory in use on
-  each decode GPU was 38.3–38.4 GiB from start to end.
-- **In use:** the KV of the requests being decoded. A request counts from its first token on decode to its
-  last, growing from its prompt length to prompt plus output. This agrees with vLLM's own usage gauge
-  within 0.1 GiB per engine. No policy can hold less; a policy that knew the future and loaded each turn's
-  earlier KV to be ready exactly when decode starts on it would hold this.
-- **Just-in-time limit**, with no knowledge of the future. A prompt's length is known when the request
-  arrives at prefill. Predicted need of a decode engine = the KV of the requests it is decoding + the whole
-  prompt KV of each request from the moment it is sent to prefill until decode starts on it. Limit = 1.15 ×
-  the largest predicted need of the last 3 s, never above the 20 GiB pool. So the limit is raised at once
-  and lowered after 3 s.
-- **Late turn:** a turn whose earlier KV takes longer to load than prefill took for that turn. The load
-  starts when the turn is sent to prefill and takes its size divided by the link speed, with no fixed
-  part.
+![How the limit is simulated](figures/10_jit_limit_method.png)
 
-The simulation is open loop: a late turn delays nothing after it, and a load slows nothing.
+- **Held by the baseline:** each decode engine's 20 GiB KV pool, allocated at start.
+- **In use:** the KV of the requests being decoded. No policy can hold less.
+- **Just-in-time just-enough:** a limit that follows the predicted need. A prompt counts from the moment its
+  request reaches prefill. The limit is the need plus 15 %, raised at once and lowered after 3 s.
 
 ### 6.2 Result
 
-![1P3D on the public trace: held, in use, and the just-in-time limit](../pd_jit/results/fig_d14_jit_limit.png)
-
-*Black: held by the baseline. Blue: in use. Red: the just-in-time limit. Top panel: the load. Second panel:
-the three decode engines added. Then one panel per engine, the KV that is loaded and waiting for its
-request, and the late turns at three link speeds.*
+![1P3D on the public trace: held, in use, and the simulated limit](../pd_jit/results/fig_d14_jit_limit.png)
 
 | | decode 0 | decode 1 | decode 2 | sum |
 |---|---|---|---|---|
 | requests | 915 | 1,041 | 910 | 2,866 |
 | held by the baseline, GiB | 20 | 20 | 20 | 60 |
 | in use, mean, GiB | 11.7 | 14.2 | 6.4 | 32.2 |
-| just-in-time limit, mean, GiB | 13.8 | 15.9 | 8.6 | 38.4 |
+| just-in-time just-enough limit (simulated), mean, GiB | 13.8 | 15.9 | 8.6 | 38.4 |
 | share of the time in use is at the 20 GiB pool | 12.0 % | 26.5 % | 0.4 % | |
-| share of the time the limit is at the 20 GiB pool | 26 % | 50 % | 3 % | |
 | requests waiting in the engine, most | 17 | 66 | 7 | |
 
-1. **The baseline holds 60 GiB and uses 32.2 GiB on average.** The just-in-time limit holds 38.4 GiB on
-   average, so 21.6 GiB (36 %) are not held. The limit is 6.1 GiB above what is in use: the 15 % margin,
-   the 3 s before it is lowered, and the prompts counted ahead.
-2. **The unused memory is not spread evenly, and not constant.** In use was 23.1 GiB on average in the
-   first 15 minutes and 41.2 GiB in the last 15. Decode 1 was at its pool for a quarter of the run with a
-   queue that kept growing; its requests needed 504 output tokens per second and it delivered about 440
-   [inference]. In the last 15 minutes decode 2 used 8.7 of its 20 GiB. A just-in-time limit saves nothing on
-   an engine that is full.
-3. **KV loaded early and waiting is small:** 0.34 GiB on average for the three engines together.
-4. **Late turns depend on the link.** Of the 1,357 turns with earlier KV, 170 (12.5 %) would be late at
-   this machine's 11.5 GiB/s, by 55 ms at the median and 92 ms at most; 41 (3.0 %) at twice that speed;
-   none at four times. The faster speeds are assumed, not measured. With the fixed time today's load path
-   adds (about 90 ms, my estimate from section 7.5), 35 % would be late at 11.5 GiB/s.
+1. **The baseline holds 60 GiB and uses 32.2 GiB on average.** The simulated limit holds 38.4 GiB, so
+   21.6 GiB (36 %) are not held.
+2. **The unused memory is uneven.** Decode 1 was at its pool for a quarter of the run with a queue that kept
+   growing, while decode 2 used 8.7 of its 20 GiB in the last 15 minutes. A limit saves nothing on an
+   engine that is full.
+3. **KV loaded ahead and waiting is small:** 0.34 GiB on average for the three engines together.
+4. **Late turns depend on the link** (last panel). Of the 1,357 turns with earlier KV, 170 (12.5 %) would be
+   late at this machine's 11.5 GiB/s, by 55 ms at the median; 41 (3.0 %) at twice that speed and none at
+   four times, both assumed speeds. This counts the copy only; with the fixed time today's load path adds
+   (about 90 ms, my estimate from section 7.5), 35 % would be late.
 
-What this does not show: any engine running under the limit; the time a change of the limit takes; what
-another workload does when memory is taken back; a second run of the baseline.
+Not shown: an engine running under the limit, the time a change of the limit takes, a second run of the
+baseline.
 
 ## 7. Question 2: does decode keep its performance with just enough GPU memory?
 
-### 7.1 Why a static pool per segment
+### 7.1 Why a static limit per segment
 
-The direct test would change decode's GPU memory limit while it serves. The software at hand does not
-allow that together with a shared host-RAM store:
+The direct test would change decode's GPU memory limit while it serves. That is not available together with
+host-RAM KV that all engines share:
 
-- Stock vLLM fixes the KV pool at start.
-- kvcached changes a running engine's KV limit. The host-RAM store that works with it is vLLM's own
-  host-RAM tier, which belongs to one engine. With several engines the same KV is then kept once per
-  engine, and moving it from prefill's tier to decode's costs 0.36 s per GiB [D3].
-- The LMCache server is the store all engines share. In the mode used here the server copies KV straight
-  into an engine's GPU memory (31 ms + 103 ms per GiB, one request at a time [D15]). That mode does not
-  start with kvcached, because of how kvcached maps the KV tensor. LMCache's other mode, in which the
-  engine does the copy, crashed with kvcached 0.1.6 and ran without error with a later kvcached, but in
-  that mode a load moved about 5,900 tokens per second and stalled the other requests for over a second
-  [5090; `kvcached_validation/DECISIONS.md`, `coloc_adjust/report/DECISIONS.md`]. Neither mode was tried
-  with kvcached on this machine.
+| | limit can change while serving | host-RAM KV shared by all engines |
+|---|---|---|
+| stock vLLM + LMCache (used here) | no | yes |
+| kvcached + vLLM's own host-RAM tier | yes | no, one copy per engine |
+| kvcached + LMCache | the LMCache mode used here does not start [5090] | |
 
-So the load is cut into segments, and each segment is run on its own with a pool that is fixed for the run
-and sized for that segment. Put one after the other, the runs stand in for a pool that is changed between
-segments. This tests whether decode is as fast with a small pool. It does not test the change itself, nor a
-limit that moves every few seconds as in section 6.
+So the load is cut into segments, and each segment runs on its own with a limit fixed for the run. This
+tests decode under a small limit. It does not test the change itself.
 
 ### 7.2 Arms
 
-| arm | decode KV pool | when the turn's earlier KV is loaded into decode |
+| arm | GPU memory for decode's KV | loading of a turn's earlier KV |
 |---|---|---|
-| A, baseline | 20 GiB | when the turn reaches decode, if it is no longer in decode's GPU memory |
-| B | peak KV in use in A's run of the segment + 15 % | as A |
-| C | as B | before the turn is sent, by a tool that knows the load file (oracle) |
-| D | as B | started when the turn is sent to prefill; no knowledge of the future |
+| A | 20 GiB | default behaviour |
+| B | limit = the segment's peak + 15 % | default behaviour |
+| C | limit, as B | oracle load: done before the turn is sent |
+| D | limit, as B | just-in-time load: started when the turn reaches prefill |
 
-A to B changes the pool only. B to C and B to D change the moment of the load only.
+Default behaviour: vLLM keeps a finished request's KV in GPU memory until the room is needed; what is
+missing at the next turn is loaded from host RAM when the turn reaches decode.
 
-What the pool changes in stock vLLM: the KV of a finished request stays in decode's GPU memory until the
-pool needs the room. With 20 GiB most sessions find their earlier turns still there at the next turn. With
-a smaller pool more of it has been dropped, and decode loads it from host RAM when the turn arrives.
+The load of C and D is a one-token request to decode (the dashed line in the 1P1D diagram), because vLLM has
+no call that loads KV without a request.
 
-vLLM has no call that loads KV without a request. The early load of C and D is therefore a request of its
-own, sent to decode with the turn's earlier tokens and one output token.
-
-Every process is restarted for every run. A run counts only if no request failed, decode preempted
-nothing, KV in use stayed under 98 % of the pool, and the LMCache server evicted nothing.
-
-The number reported is the time per output token (TPOT), from prefill's answer to the last token, so that
-whatever decode does before its first token is inside it.
+The number reported is the time per output token (TPOT), counted from prefill's answer.
 
 ### 7.3 Result on the constructed load
 
-All runs below have the three changes of section 7.5 and are valid [D15].
+All runs below have the three changes of section 7.5. In each, no request failed, decode preempted nothing
+and nothing was evicted from host RAM [D15].
 
 ![Constructed load, arms A–D](../pd_jit/results/fig_d15_arms.png)
 
@@ -283,9 +238,9 @@ the first turns of sessions, where prefill computes 4,096 new tokens.
    prefill's answer to decode's first token is 202 ms in B against 142 ms in A; the median is unchanged. At
    0.17 /s B also loads more (326,108 against 189,900 tokens), but decode's first token is not later (110
    against 109 ms at the 90th percentile).
-3. **Loading ahead of time removes that** (C: 149 ms). All of C's early loads finished before prefill's
+3. **The oracle load removes that** (C: 149 ms). All of C's early loads finished before prefill's
    answer, about 0.4 s before it at the median.
-4. **The early load without knowledge of the future does not, yet** (D: 217 ms). Its load takes 124 ms at
+4. **The just-in-time load does not, yet** (D: 217 ms). Its load takes 124 ms at
    the median while prefill takes 99 ms for the same turns, so 134 of 164 loads finished after prefill's
    answer, by 28 ms at the median. Decode is given the turn only when both are done, so in D the client's
    first token is also later at the median: 266 ms against 228 ms in A. At 0.17 /s the load takes 99 ms
@@ -398,11 +353,11 @@ The first three decide whether the idea can run as designed; the others are smal
 Answers:
 
 - **Question 1:** on this trace and this machine, 21.6 of the 60 GiB the baseline holds for decode KV would
-  not be held on average by a just-in-time limit [sim, from one measured baseline run]. The saving is
+  not be held on average by a just-in-time just-enough limit [sim, from one measured baseline run]. The saving is
   uneven across engines and falls as the load rises.
 - **Question 2:** on the constructed load a pool cut to peak + 15 % performs like the 20 GiB baseline [D15].
   The early load matters only on decode's side there, and the version that needs no knowledge of the future
-  is still slower than prefill by 28 ms at the median at 2 requests/s. The public trace is pending.
+  is still slower than prefill by 28 ms at the median at the higher rate. The public trace is pending.
 
 Not shown:
 

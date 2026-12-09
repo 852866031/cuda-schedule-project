@@ -161,8 +161,8 @@ cap(x, f"The load: Qwen-Bailian coder trace, one session in four, minutes 52-82.
        f"({len(win) / (T - F):.2f} /s), {len(later)} with earlier KV. {a.bin_s:g}-s bins."
        + (f"\nSimulated load time of a turn's earlier KV: {a.note}" if a.note else ""))
 
-LIMLAB = (f"JIT memory limit: predicted need + {a.limit_margin * 100:g} %, raised at once,\n"
-          f"lowered after the need has been lower for {a.limit_hold_s:g} s")
+LIMLAB = (f"just-in-time just-enough limit (simulated): predicted need\n"
+          f"+ {a.limit_margin * 100:g} %, raised at once, lowered after {a.limit_hold_s:g} s")
 def panel(x, u, js, g, pool, title, legend, lm=None):
     x.axhline(pool, color=INK, lw=1.6, label="held by the baseline (vLLM's KV pool, allocated at start)")
     if lm is not None: x.plot(ts, sec(lm), color=RED, lw=1.5, label=LIMLAB)
@@ -178,7 +178,7 @@ tot = S["pool_gib_total"]
 panel(ax[1], sum(use), [sum(j) for j in jit], sum(s[0] for s in samp) if samp else None, tot,
       f"Decode GPU memory for KV, three decode engines added. Baseline holds {tot:g} GiB; in use mean {S['in_use_sum_mean']:.1f}"
       + (" GiB" if a.no_link_lines else f"; JIT simulated mean {S['links'][0]['jit_sum_mean']:.1f} GiB ({short[0]})")
-      + (f"\nJIT memory limit mean {S['limit']['sum_mean']:.1f} GiB: {S['limit']['not_held_mean']:.1f} of the {tot:g} GiB are not held on average."
+      + (f"\nJust-in-time just-enough limit (simulated) mean {S['limit']['sum_mean']:.1f} GiB: {S['limit']['not_held_mean']:.1f} of the {tot:g} GiB are not held on average."
          "\nPredicted need = KV being decoded + the whole prompt KV of each request from the moment it reaches prefill." if a.limit else ""),
       True, sum(lim) if a.limit else None)
 ax[1].set_ylim(0, tot * ((1.5 if a.no_link_lines else 1.75) if a.limit else 1.42))
@@ -194,7 +194,7 @@ if a.no_link_lines:
     xm = [l["extra_mean"] for l in S["links"]]
     x.plot(ts, sec(sum(jit[0]) - sum(use)), color="#1f5fae", lw=1.2)
     x.set_ylabel("GiB")
-    cap(x, f"JIT prefetched KV size, the three engines added: mean {xm[0]:.2f} GiB ({min(xm):.2f}-{max(xm):.2f} GiB at the three link speeds)\n"
+    cap(x, f"Simulated: KV loaded ahead and waiting, the three engines added: mean {xm[0]:.2f} GiB ({min(xm):.2f}-{max(xm):.2f} GiB at the three link speeds)\n"
            "= earlier KV already loaded into decode's GPU memory whose request has not started decoding yet (loading starts when the turn is sent to prefill)")
 else:
     for i in range(len(links)):
@@ -213,8 +213,11 @@ x.legend(frameon=False, fontsize=8.5, ncol=1, loc="upper left", bbox_to_anchor=(
 if a.fixed_ms == 0 and a.other_s_per_gib == 0: FORMULA = "load time = earlier KV (GiB) / link speed (GiB/s)"
 else: FORMULA = f"load time = {a.fixed_ms:g} ms + earlier KV (GiB) x (1 / link speed (GiB/s) + {a.other_s_per_gib * 1000:g} ms)"
 cap(x, ("The link speed matters only here. " if a.no_link_lines else "") +
-       "Turns whose load of the earlier KV would be longer than the time prefill took for them (one point per late turn)\n"
+       "Simulated late turns: a turn is late when loading its earlier KV would take longer than prefill took for it (one point per late turn)\n"
        f"Prediction: {FORMULA};  late by = load time - (prefill's answer - turn sent to prefill)", pad=58)
 x.set_xlim(F, T)
+if a.limit:
+    ax[0].text(0, 1.62, "Measured: the baseline (held, in use).\nSIMULATED from its request log: the just-in-time just-enough limit, "
+               "the KV loaded ahead, the late turns.", transform=ax[0].transAxes, fontsize=10.5, weight="bold", color=INK, va="bottom")
 fig.savefig(a.out, dpi=130, bbox_inches="tight")
 print("wrote", a.out)
