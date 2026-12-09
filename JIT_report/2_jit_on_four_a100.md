@@ -302,7 +302,17 @@ again, in one long step that holds up every request being decoded: 53 requests o
 <img src="../pd_jit/results/fig_d15_pie_3.png" width="70%" alt="Before and after fix 3">
 
 **What is left:** 74 ms after the three fixes, of which 45 ms are ④: the engine waits that much longer for
-LMCache's "load done" than the copy takes. Whether this is before or after the copy is not known.
+LMCache's "load done" than the copy takes. Taken apart from the same logs (`scripts/d15_load_seen.py`):
+
+- **It does not depend on the size loaded.** Most loads are 0.07 GiB, 6 ms at the link's speed, and are seen
+  finished 53–62 ms after the hand-over. Loads of 0.56 GiB take about 45 ms longer, which is the link's speed.
+- **It follows the scheduler's passes.** The scheduler looks once per pass, 21 ms apart. A 0.07 GiB load is
+  seen in the third pass after the hand-over (154 of 154 after fix 3), a 0.56 GiB load in the fifth (32 of 32).
+- **It is not there when decode is idle.** With nothing else running, a 0.14 GiB load added 10 ms to a
+  request (44 against 34 ms) [D15 smoke test].
+
+Why a 6 ms copy is not finished two passes (33 ms at the median) after the hand-over while decode is busy is
+not known. It needs time stamps inside the LMCache server.
 
 Worked around, not fixed:
 
