@@ -276,20 +276,20 @@ timers added to the engine's scheduler and worker; ③ is the LMCache server's o
 
 **Before: the copy itself (③) is 15 of 153 ms.**
 
-<img src="../pd_jit/results/fig_d15_pie_0.png" width="85%" alt="Before the fixes">
+<img src="../pd_jit/results/fig_d15_pie_0.png" width="100%" alt="Before the fixes">
 
 **Problem 1 (①).** The scheduler asks LMCache which KV it has and looks for the answer only once per
 scheduler step (about 19 ms): 43 ms.
 
 **Fix 1.** The scheduler waits for the answer, for up to 5 ms: 43 → 4 ms.
 
-<img src="../pd_jit/results/fig_d15_pie_1.png" width="85%" alt="After fix 1">
+<img src="../pd_jit/results/fig_d15_pie_1.png" width="100%" alt="After fix 1">
 
 **Problem 2 (⑤).** After the load is reported done, the request waits two more steps to be scheduled: 41 ms.
 
 **Fix 2.** The request is scheduled as soon as the load is seen done: 41 → 0 ms.
 
-<img src="../pd_jit/results/fig_d15_pie_2.png" width="85%" alt="After fix 2">
+<img src="../pd_jit/results/fig_d15_pie_2.png" width="100%" alt="After fix 2">
 
 **Problem 3.** Prefill's answer can come before its KV is in host RAM. Decode then computes the prompt
 again, in one long step that holds up every request being decoded: 53 requests of 338.

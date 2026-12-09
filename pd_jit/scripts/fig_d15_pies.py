@@ -20,7 +20,7 @@ COL = {"copy": "#f47230", "lookup": "#257de0", "hand": "#c4c9d1", "seen": "#00b8
 ORDER = ("lookup", "hand", "copy", "seen", "sched")
 NUM = dict(zip(ORDER, "\u2460\u2461\u2462\u2463\u2464"))
 NAME = {"lookup": "scheduler waits for LMCache's lookup answer", "hand": "scheduler hands the load to LMCache",
-        "copy": "LMCache server copies the KV, host RAM \u2192 GPU", "seen": "engine waits for LMCache's \"load done\", beyond the copy",
+        "copy": "LMCache server copies the KV, host RAM \u2192 GPU", "seen": "engine waits for \"load done\", beyond the copy",
         "sched": "request waits for the scheduler to take it"}
 
 
@@ -62,11 +62,12 @@ def pie(ax, r, title):
     ax.text(0, 0.06, f"{r['total']:.0f} ms", ha="center", va="center", fontsize=17, weight="bold", color=INK)
     ax.text(0, -0.17, "one request on decode:\narrival to first scheduling", ha="center", va="center", fontsize=7.5, color=INK2)
     for i, k in enumerate(ORDER):
-        y = 0.92 - 0.45 * i; v = r[k]; gone = v < 0.5
+        y = 0.72 - 0.36 * i; v = r[k]; gone = v < 0.5
         ax.add_patch(plt.Rectangle((1.5, y - 0.07), 0.13, 0.13, color=COL[k] if not gone else "#e3e5e8", lw=0))
         ax.text(1.74, y, f"{NUM[k]}  {NAME[k]}", ha="left", va="center", fontsize=9.5, weight="bold", color=INK if not gone else "#9aa0a8")
-        ax.text(1.98, y - 0.19, f"{v:.0f} ms" + ("" if gone else f"  ({v / r['total'] * 100:.0f} %)"), ha="left", va="center", fontsize=9.5, color=INK2 if not gone else "#9aa0a8")
-    ax.set_xlim(-1.2, 5.1); ax.set_ylim(-1.22, 1.22)
+        ax.text(5.85, y, f"{v:.0f} ms", ha="right", va="center", fontsize=9.5, color=INK if not gone else "#9aa0a8")
+        if not gone: ax.text(6.4, y, f"{v / r['total'] * 100:.0f} %", ha="right", va="center", fontsize=9.5, color=INK2)
+    ax.set_xlim(-1.2, 6.45); ax.set_ylim(-1.22, 1.22)
     ax.text(-1.15, 1.62, title, ha="left", va="center", fontsize=11.5, weight="bold", color=INK)
     ax.text(-1.15, 1.4, "One request as the decode engine (vLLM) sees it, mean per request; \u2460\u2013\u2464 in time order, each says who waits for whom.",
             ha="left", va="center", fontsize=8.5, color=INK2)
@@ -76,7 +77,7 @@ runs = {t: run(t) for t in ("e033_off", "f033_lookup", "f033_promote", "f033_sto
 for t, r in runs.items(): print(t, {k: round(v, 1) for k, v in r.items()})
 for i, (tag, title) in enumerate((("e033_off", "Before: where a request's wait on the decode engine goes"), ("f033_lookup", "After fix 1: the scheduler waits for the lookup answer"),
                                   ("f033_promote", "After fix 2: scheduled as soon as the load is seen done"))):
-    fig, ax = plt.subplots(figsize=(9.7, 3.8)); pie(ax, runs[tag], title)
+    fig, ax = plt.subplots(figsize=(11.6, 3.7)); pie(ax, runs[tag], title)
     fig.savefig(f"{a.out_prefix}_{i}.png", dpi=150, bbox_inches="tight"); plt.close(fig)
 fig, axs = plt.subplots(1, 2, figsize=(7.6, 3.9))
 for ax, tag, title in zip(axs, ("f033_promote", "f033_store"), ("Before fix 3", "After fix 3: decode waits for prefill's store")):
