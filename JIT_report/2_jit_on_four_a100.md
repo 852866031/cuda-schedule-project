@@ -273,7 +273,10 @@ The figures show one request as the decode engine (vLLM) sees it: from its arriv
 first scheduling, mean of the requests in the measured 120 s (constructed load, 0.33 new sessions/s, 20 GiB
 pool, no early load) [D15]. One row per component, so parts that run at the same time are one above the
 other. ①, ②, ④, ⑤ are timers added to the engine's scheduler and worker. ③ is the LMCache server's own
-copy timer; it happens somewhere inside ④, where is not known.
+copy timer; it happens somewhere inside ④, where is not known. The strip under the worker shows what the
+worker does meanwhile: one decode step per scheduler pass for the 9 requests already running, on the same
+GPU the load is copied to. All times are means over the requests, so marks and step edges do not line up
+exactly.
 
 Stock, this wait is 153 ms, and 43 ms of it are ①: the scheduler looks for LMCache's lookup answer once
 per step. In every run shown here the scheduler waits for that answer for up to 5 ms instead (① = 4 ms).
