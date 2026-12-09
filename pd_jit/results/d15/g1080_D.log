@@ -1,0 +1,23 @@
+# 2026-12-09T02:59:43+00:00 tag=g1080_D pool=11703785881 kind=trace args=--from-s 1080 --until-s 1200 --cooldown-s 15 --warmup-s 180 --fill-s 300 --first-from-prefill --jit
+fill: 145 requests (810878 tokens) through prefill only in 47 s, 0 errors
+143 requests (46 measured), trace time 905 .. 1214 s; T0 = 1796784331.895; decode engines 1
+  t =     932 s  done 9/143  errors 0
+  t =     962 s  done 23/143  errors 0
+  t =     992 s  done 32/143  errors 0
+  t =    1022 s  done 52/143  errors 0
+  t =    1052 s  done 68/143  errors 0
+  t =    1082 s  done 86/143  errors 0
+  t =    1112 s  done 91/143  errors 0
+  t =    1142 s  done 108/143  errors 0
+  t =    1172 s  done 121/143  errors 0
+  t =    1202 s  done 129/143  errors 0
+  t =    1231 s  done 143/143  errors 0
+finished: 143 requests, 0 with an error
+Mem:             334         274          43           0          19          59
+stopping p0 pgid 195053
+stopping d1 pgid 195058
+stopping lmc pgid 194961
+0, 0 MiB
+1, 0 MiB
+2, 0 MiB
+3, 0 MiB

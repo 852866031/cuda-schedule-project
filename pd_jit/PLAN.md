@@ -1988,3 +1988,60 @@ first token comes from prefill.
 7. The store wait (up to 200 ms for chunks prefill has not stored yet) runs to its full 200 ms for fewer
    than 10 % of the requests decode receives. Trace prompts are not multiples of the 256-token chunk as the
    constructed ones are; the switch counts whole chunks only, so the last partial chunk should not trigger it.
+
+Outcome (runs g1080_A-D and g1200n_A-D, 02:34-03:44 UTC Dec 9; `results/d15/all_trace2.log`; all eight valid:
+no failed request, 0 preemptions, KV gauge at most 86 % of the pool, nothing evicted from LMCache, no request
+sent more than 0.06 s late). TPOT and gap in ms over the measured requests; gap = prefill's answer to decode's
+first token, turns with earlier KV (16 of 46 and 38 of 75 requests). "before" = the runs without the switches.
+
+| | A before | A | B | C | D |
+|---|---|---|---|---|---|
+| 1,080-1,200 s: pool, GiB | 20 | 20 | 10.9 | 10.9 | 10.9 |
+| TPOT mean / median / p90 | 23.82 / 19.81 / 25.30 | 22.11 / 19.61 / 24.39 | 22.19 / 19.67 / 24.45 | 22.13 / 19.54 / 23.77 | 21.95 / 19.54 / 23.73 |
+| TPOT, token-weighted mean | 19.06 | 18.98 | 19.04 | 19.03 | 19.05 |
+| gap mean / median / p90 | 287 / 295 / 343 | 214 / 226 / 277 | 221 / 216 / 296 | 168 / 155 / 218 | 203 / 187 / 275 |
+| 1,200-1,320 s: pool, GiB | 20 | 20 | 15.5 | 15.5 | 15.5 |
+| TPOT mean / median / p90 | 23.69 / 22.93 / 27.74 | 23.02 / 22.62 / 26.34 | 23.09 / 22.72 / 26.63 | 22.84 / 22.68 / 25.36 | 22.89 / 22.67 / 25.97 |
+| TPOT, token-weighted mean | 21.35 | 21.20 | 21.26 | 21.23 | 21.25 |
+| gap mean / median / p90 | 319 / 328 / 406 | 235 / 244 / 318 | 243 / 258 / 328 | 184 / 163 / 285 | 205 / 192 / 292 |
+
+1. Right. All eight runs are valid.
+2. Right. Arm A with the switches against arm A before: gap median 295 -> 226 ms (-69) and 328 -> 244 ms (-84);
+   TPOT median -1.0 % and -1.4 % (the first is at the edge of the 1-6 % I wrote).
+3. Right. B, C, D against A: TPOT median within -0.4 % .. +0.4 %, token-weighted mean within +0.4 %, in both
+   segments. Run-to-run spread with the switches is not measured on these segments (before the switches the
+   two A runs of the third segment differed by 0.2 % at the median), so the arms are not told apart by TPOT.
+4. Right, and C is further below A than I expected: gap median C 155 / 163 ms against A 226 / 244 ms. B's
+   median is 10 ms below and 14 ms above A's, its p90 19 and 10 ms above. D's median (187 / 192 ms) lies
+   between C's and B's.
+5. Partly right. No pre-load of arm C finishes after decode has received the turn (0 of 16, 0 of 38). Their
+   duration is 157 ms at the median in the first segment and 196 ms in the second (I wrote 120-190 ms;
+   before: 229 and 264 ms).
+6. Right. Arm D: 7 of 16 and 17 of 38 pre-loads (44 % and 45 %) finish after prefill's answer, late by 58 and
+   32 ms at the median (p90 174 and 120 ms). Pre-load duration 168 and 194 ms at the median.
+7. Wrong in the first segment. The store wait runs to its full 200 ms for 20 of 142 requests on decode in
+   g1080_A (14 %; 20 / 26 / 23 in B / C / D) and for 14 of 147 in g1200n_A (9.5 %; 14 / 21 / 17).
+- Taken apart (time stamps of g1080_A and g1200n_A): in all 34 full waits exactly one chunk is missing, the
+  prompt's last full 256-token chunk, and it is still missing after 200 ms; decode then computes it (229-368
+  tokens in its first step). Each of these prompts has (prompt length mod 256) smaller than the number of
+  tokens prefill found in its own GPU cache (112 in most cases, the prefix that sessions share; 16 and 208 in
+  the others), and no request without a full wait is short of a chunk. So when prefill starts computing in
+  the middle of a chunk, its store ends one chunk early. Inferred from these runs; not read in the LMCache
+  connector's code and not tested with a changed run. For these requests the store-wait switch costs
+  200 ms and gains nothing; they have fewer than 256 earlier tokens, so they are not in the "gap" rows above.
+- Why C is below A here and was not on the constructed load: with a 20 GiB pool decode still takes most
+  prompt tokens from LMCache (g1200n_A: 178,240 tokens from its own GPU cache, 698,944 from LMCache, of
+  897,067), because much of what a turn reuses was last seen by prefill only (the 300 s of requests sent
+  to prefill before the warm-up, and the previous answer, which is the trace's text and not what decode
+  generated). The oracle's pre-load brings that into decode before the turn; arm A does not have it.
+  So on this replay arm A is not "everything already on decode's GPU", and the comparison that isolates
+  the smaller pool is B against A.
+- Figure `results/fig_d15_arms_trace.png` (`scripts/fig_d15_arms_trace.py`): the four arms on the two
+  segments, TPOT as mean, median and 90th percentile.
+- Checked for the C-below-A reading: of the earlier tokens of the measured turns with earlier KV, decode has
+  37 % (g1200n_A; 38 % in g1080_A) in its own GPU cache when the turn arrives, with all of them there for 10
+  of 38 turns (4 of 16); in g1200n_C it is 95 %, all of them for 38 of 39. That the rest was last seen by
+  prefill only is my reading of the replay, not checked per request.
+- Not looked into: in g1200n_C, 61 of the 194 requests on decode without a full store wait are recorded with
+  fewer tokens (own GPU cache + to load) than the prompt's full chunks; in the two A runs it is 0 of 122 and
+  0 of 133. It may be how the time stamps count a turn after its pre-load.

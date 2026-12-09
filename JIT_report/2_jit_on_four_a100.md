@@ -5,9 +5,6 @@ prediction written before its run and the raw outcome. Data in `pd_jit/results/`
 
 Machine: GCP `a2-highgpu-4g`, 4× A100-SXM4-40GB with NVLink, 48 vCPUs, 334 GiB host RAM.
 
-**Not finished:** the performance runs on the public trace with the changed load path (section 7.4) are
-running while this is written. Their figures and numbers are to be added.
-
 Where each statement comes from is marked:
 
 - **[D*n*]** measured on this machine, section D*n* of `pd_jit/PLAN.md`.
@@ -28,7 +25,9 @@ Where each statement comes from is marked:
    of 20 GiB at the lower rate, 17.6 GiB instead of 20 GiB at the higher), the time per output token is
    within 0.8 % of the baseline and the time to first token a client sees is the same [D15]. The
    just-in-time load is not there yet: it takes 124 ms where prefill takes 99 ms
-   at the higher rate. On the public trace the runs are in progress.
+   at the higher rate. On two 120 s segments of the public trace (pool 10.9 and 15.5 GiB instead of 20) the
+   same holds: the time per output token is within 0.4 % of the baseline at the median and a client's first
+   token comes within 13 ms of the baseline's [D15].
 3. **What is not shown.** The two halves never ran together: the memory saving is simulated with a limit
    that moves every few seconds, and the performance is measured with a pool that is fixed for each run.
    No run changed decode's GPU memory while serving, and the freed memory was not given to another
@@ -124,7 +123,7 @@ from LMCache and generates the output.
 |---|---|---|
 | 1P3D (left) | public trace, 30 minutes | the baseline, once; the rest is simulated from its log |
 | 1P1D (right) | constructed, two rates | arms A, B, C, D |
-| 1P1D (right) | public trace as one decode engine of 1P3D saw it, 120 s segments | arms A–D, running now |
+| 1P1D (right) | public trace as one decode engine of 1P3D saw it, two 120 s segments | arms A, B, C, D |
 
 Host RAM is assumed unlimited: the LMCache pool is 256 GiB, and a 1P1D run counts only if nothing was evicted
 from it [D15].
@@ -255,44 +254,88 @@ measured requests, 0.5 to 0.6 ms of the 20 ms.
    client's numbers. Earlier KV here is 0.6–1.1 GiB and every answer has 256 tokens, so one load is spread
    over many tokens. On the public trace the earlier KV is 1.65 GiB at the 90th percentile [D14], and in
    the segments used a tenth of the answers have fewer than 33–59 tokens [D15]; a difference between B, C
-   and D is more likely to show there [inference].
+   and D is more likely to show there [inference]. Section 7.4: it shows in decode's wait before its first
+   token, not in TPOT.
 
 ### 7.4 Result on the public trace
 
-*To be added when the runs finish:* arms A, B, C, D with the fixes on two 120 s segments of the
-public trace as decode 2 of the 1P3D run saw it (trace time 1,080–1,200 s and 1,200–1,320 s; pools of B, C,
-D 10.9 and 15.5 GiB), as bars and over time, like the two figures above. The prediction is written in
-`pd_jit/PLAN.md` (D15, last entry).
+Arms A, B, C, D with the fixes of section 7.5, on two 120 s segments of the public trace as decode 2 of the
+1P3D run saw it (trace time 1,080–1,200 s and 1,200–1,320 s). 46 and 75 requests are measured; 16 and 38 of
+them are turns with earlier KV. All eight runs are valid: no failed request, no preemption, nothing evicted
+from host RAM [D15].
 
-Arms A, B, C were run on these segments before the fixes of section 7.5; those numbers are in D15 and are
-not repeated here, because the load path has changed since.
+![Public trace, arms A–D](../pd_jit/results/fig_d15_arms_trace.png)
+
+![Public trace, arms A–D over time](../pd_jit/results/fig_d15_arms_trace_timeline.png)
+
+*Second figure: as in section 7.3, one row per arm, the two segments one after the other.*
+
+| | A | B | C | D |
+|---|---|---|---|---|
+| **Trace time 1,080–1,200 s:** pool, GiB | 20 | 10.9 | 10.9 | 10.9 |
+| TPOT, median / 90th percentile, ms | 19.61 / 24.39 | 19.67 / 24.45 | 19.54 / 23.77 | 19.54 / 23.73 |
+| request sent to first token, median / 90th percentile, ms | 233 / 896 | 246 / 909 | 228 / 906 | 238 / 894 |
+| prefill's answer to decode's first token, turns with earlier KV, median / 90th percentile, ms | 226 / 277 | 216 / 296 | 155 / 218 | 187 / 275 |
+| **Trace time 1,200–1,320 s:** pool, GiB | 20 | 15.5 | 15.5 | 15.5 |
+| TPOT, median / 90th percentile, ms | 22.62 / 26.34 | 22.72 / 26.63 | 22.68 / 25.36 | 22.67 / 25.97 |
+| request sent to first token, median / 90th percentile, ms | 234 / 865 | 233 / 863 | 233 / 866 | 236 / 857 |
+| prefill's answer to decode's first token, turns with earlier KV, median / 90th percentile, ms | 244 / 318 | 258 / 328 | 163 / 285 | 192 / 292 |
+
+Answers here have 1 to 9,882 tokens (median about 600), so the median is used; the mean is in the first
+figure.
+
+1. **Cutting the pool does not change what a client sees here either.** TPOT of B is 0.3 % and 0.4 % above A
+   at the median. The client's first token is 246 against 233 ms at the median in the first segment and 233
+   against 234 ms in the second. No arm was run twice, so differences of this size are not attributed to
+   the arms.
+2. **TPOT does not tell the four arms apart.** The medians of B, C, D are within 0.4 % of A in both
+   segments. The 90th percentile of C and D is 1.4–3.7 % below A, on 45 and 75 requests.
+3. **Here the early load does shorten decode's wait before its first token.** Median for turns with earlier
+   KV: A 226 and 244 ms, C 155 and 163 ms, D 187 and 192 ms. Unlike on the constructed load, decode with a
+   20 GiB pool still takes most prompt tokens from host RAM (second segment, A: 698,944 of 897,067 from
+   LMCache, 178,240 from its own GPU memory), so there is KV to load ahead even in A. Why: much of what a
+   turn reuses was last seen by prefill only; this is a reading of the replay, not checked per request.
+4. **The just-in-time load is late for under half of the turns.** 7 of 16 and 17 of 38 loads of D finish
+   after prefill's answer, by 58 and 32 ms at the median. All of C's finish before decode gets the turn.
+5. **Fix 2 has a cost on this trace.** For 20 of 142 and 14 of 147 requests on decode (arm A) the wait for
+   prefill's store runs its full 200 ms and gains nothing: the prompt's last full chunk never arrives and
+   decode computes it. Prefill seems to store one chunk less when it starts computing in the middle of a
+   chunk; inferred from these runs, not read in LMCache's code.
+
+Before the fixes, arm A's wait before decode's first token was 295 and 328 ms at the median (now 226 and
+244 ms) [D15].
 
 ### 7.5 What had to be worked around in vLLM and LMCache
 
 The figures show one request as the decode engine (vLLM) sees it: from its arrival at the engine to its
-first scheduling, mean of the requests in the measured 120 s (constructed load, 0.33 new sessions/s, 20 GiB
-pool, no early load) [D15]. One row per component, so parts that run at the same time are one above the
-other. ①, ②, ④, ⑤ are timers added to the engine's scheduler and worker. ③ is the LMCache server's own
-copy timer; it happens somewhere inside ④, where is not known. The strip under the worker shows what the
-worker does meanwhile: one decode step per scheduler pass for the 9 requests already running, on the same
-GPU the load is copied to. All times are means over the requests, so marks and step edges do not line up
-exactly.
+first scheduling (constructed load, 0.33 new sessions/s, 20 GiB pool, no early load, requests of the
+measured 120 s) [D15]. One row per component, so parts that run at the same time are one above the other.
 
-Stock, this wait is 153 ms, and 43 ms of it are ①: the scheduler looks for LMCache's lookup answer once
-per step. In every run shown here the scheduler waits for that answer for up to 5 ms instead (① = 4 ms).
-That blocks the scheduler, so it is a setting of these runs and not a fix. The figures start from there.
+- ①, ②, ④, ⑤ are timers added to the engine's scheduler and worker. ③ is the LMCache server's own copy
+  timer; it happens somewhere inside ④, where is not known.
+- The strip under the worker: meanwhile the worker runs decode steps for the 9 requests already running, on
+  the GPU the load is copied to. One step is issued per scheduler pass, and two are kept in flight, so the
+  GPU runs a step about one step after it is issued (from vLLM's code, not measured).
+- The figures draw the most common case, the requests that go through the same sequence of scheduler
+  passes (about three in four), with means over those requests. Means over all requests are given next to
+  them.
 
-**Before the fixes: the copy itself (③) is 15 of 113 ms.**
+Stock, this wait is 153 ms on average over all requests, and 43 ms of it are ①: the scheduler looks for
+LMCache's lookup answer once per step. In every run shown here the scheduler waits for that answer for up
+to 5 ms instead (① = 4 ms). That blocks the scheduler, so it is a setting of these runs and not a fix. The
+figures start from there.
+
+**Before the fixes: the copy itself (③) is 15 of 103 ms** (151 of 205 requests; all requests: 113 ms).
 
 <img src="../pd_jit/results/fig_d15_wait_0.png" width="100%" alt="Before the fixes">
 
-**Problem 1 (⑤).** After the load is reported done, the request is not taken by the next scheduler pass but
-by the one after it (205 of 205 requests): 41 ms.
+**Problem 1 (⑤).** After the worker reports the load done, the request is not taken by the next scheduler
+pass but by the one after it (205 of 205 requests): 37 ms (all requests: 41 ms).
 
 **Fix 1.** In each pass the scheduler checks itself whether the load is done and schedules the request in
-that pass: ⑤ 41 → 0 ms, total 113 → 78 ms. The check costs 0.5 ms. ④ is 64 → 69 ms, mostly because the fix
-misses 15 of 204 requests: the worker reports them before the scheduler's check sees them, and they wait
-two passes as before (3.4 ms averaged over all requests).
+that pass: ⑤ 37 → 0 ms, total 103 → 64 ms (148 of 204 requests; all requests: 113 → 78 ms). The check
+costs 0.5 ms. The fix misses 15 of 204 requests: the worker reports them before the scheduler's check sees
+them, and they wait two passes as before.
 
 <img src="../pd_jit/results/fig_d15_wait_1.png" width="100%" alt="After fix 1">
 
@@ -300,12 +343,13 @@ two passes as before (3.4 ms averaged over all requests).
 again, in one long step that holds up every request being decoded: 53 requests of 338.
 
 **Fix 2.** Decode asks again for up to 200 ms: 53 → 0 requests, longest scheduler step 186 → 31 ms, TPOT
-21.37 → 20.19 ms (−5.5 %).
+21.37 → 20.19 ms (−5.5 %). On the public trace the wait runs its full 200 ms without gain for 10–14 % of
+the requests (section 7.4).
 
 <img src="../pd_jit/results/fig_d15_wait_2.png" width="70%" alt="Before and after fix 2">
 
-**What is left:** 74 ms after the two fixes, of which 64 ms are ④. The copy inside it (③) is 19 ms in that
-run, so the engine waits 45 ms longer for LMCache's "load done" than the copy takes. Taken apart from the same logs (`scripts/d15_load_seen.py`):
+**What is left:** 74 ms after the two fixes (mean of all requests), of which 64 ms are ④. The copy inside
+it (③) is 19 ms in that run, so the engine waits 45 ms longer for LMCache's "load done" than the copy takes. Taken apart from the same logs (`scripts/d15_load_seen.py`):
 
 - **It does not depend on the size loaded.** Most loads are 0.07 GiB, 6 ms at the link's speed, and are seen
   finished 53–62 ms after the hand-over. Loads of 0.56 GiB take about 45 ms longer, which is the link's speed.
@@ -371,7 +415,9 @@ Answers:
   uneven across engines and falls as the load rises.
 - **Question 2:** on the constructed load a pool cut to peak + 15 % performs like the 20 GiB baseline [D15].
   The early load matters only on decode's side there, and the version that needs no knowledge of the future
-  is still slower than prefill by 28 ms at the median at the higher rate. The public trace is pending.
+  is still slower than prefill by 28 ms at the median at the higher rate. On two segments of the public
+  trace the smaller pool also performs like the baseline; there the early load shortens decode's wait
+  before its first token (median 226 → 155 ms with the oracle, 187 ms just in time) with no change in TPOT.
 
 Not shown:
 
@@ -384,7 +430,6 @@ Not shown:
 
 Next:
 
-1. Add the public-trace arms A–D (section 7.4).
-2. Run arm A twice at one rate for the run-to-run spread.
-3. Decide how to get a limit that changes while serving together with the shared host-RAM store
+1. Run arm A twice at one rate for the run-to-run spread.
+2. Decide how to get a limit that changes while serving together with the shared host-RAM store
    (section 8, third row); until then the two halves cannot run together.
