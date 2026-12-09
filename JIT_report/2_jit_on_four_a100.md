@@ -176,10 +176,11 @@ here is simulated.
 
 ![The prefill engine in the 1P3D baseline](../pd_jit/results/fig_d14_prefill.png)
 
-1. **Requests queue on prefill: 138 ms per request on average** (vLLM's queue time: arrival at the engine
-   to first scheduling), of the 419 ms a request spends on prefill on average. It is uneven: where a
-   0.5 s sample interval holds one request (1,307 of 2,856 requests), its queuing time is 6 ms at the
-   median and 123 ms at the 90th percentile; the highest interval mean is 1,676 ms.
+1. **45 % of the requests are compute bound on prefill:** 1,285 of 2,858 get their first token more than
+   0.3 s after they were sent. 0.3 s is two steps of the engine: a step computes at most 2,048 prompt
+   tokens (vLLM's default) and takes about 150 ms, so a request that fits in one step waits for the step
+   in flight and then runs its own. Of the 1,285, 681 have more than 4,096 tokens to compute and are over
+   0.3 s on an idle engine too. vLLM's queue time is 138 ms per request on average.
 2. **Prefill's KV pool is 20.1 GiB, and the requests being computed use 0.42 GiB of it on average**
    (highest sample 4.9 GiB). vLLM allocates the pool at start; the whole GPU shows 38.5 GiB in use for
    the whole run.
