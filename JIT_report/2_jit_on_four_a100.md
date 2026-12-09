@@ -281,7 +281,9 @@ timers added to the engine's scheduler and worker; ③ is the LMCache server's o
 **Problem 1 (①).** The scheduler asks LMCache which KV it has and looks for the answer only once per
 scheduler step (about 19 ms): 43 ms.
 
-**Fix 1.** The scheduler waits for the answer, for up to 5 ms: 43 → 4 ms.
+**Fix 1.** The scheduler waits for the answer, for up to 5 ms: 43 → 4 ms. The scheduler is blocked while it
+waits, once per arriving request; at this rate (1.67 requests/s) its step time did not change (mean 19.1 ms
+before and after, 90th percentile 22.2 and 22.3 ms). Higher rates were not measured.
 
 <img src="../pd_jit/results/fig_d15_pie_1.png" width="100%" alt="After fix 1">
 
