@@ -169,6 +169,23 @@ SIMULATED from that run's request log [sim]; no engine ran under it.
 Not shown: an engine running under the limit, the time a change of the limit takes, a second run of the
 baseline.
 
+### 6.3 The prefill engine in the same run
+
+Measured in the same baseline run, trace time 0–1,800 s, 2,858 requests (1.59 per second) [D14]. Nothing
+here is simulated.
+
+![The prefill engine in the 1P3D baseline](../pd_jit/results/fig_d14_prefill.png)
+
+1. **Requests queue on prefill.** A request spends 419 ms on prefill on average (median 250 ms, 90th
+   percentile 1,029 ms), of which 138 ms on average are in vLLM's queue. In 15 % of the samples (one every
+   0.5 s) at least one request is waiting; the most seen is 5.
+2. **Prefill's KV pool is 20.1 GiB, and the requests being computed use 0.42 GiB of it on average**
+   (highest sample 4.9 GiB). vLLM allocates the pool at start; the whole GPU shows 38.5 GiB in use for
+   the whole run.
+3. **The rest of the pool is not idle:** it keeps KV of earlier requests, and prefill took 27.5 % of its
+   prompt tokens from there (24.4 % from host RAM, 48.1 % computed). How small the pool could be without
+   losing this was not measured.
+
 ## 7. Question 2: does decode keep its performance with just enough GPU memory?
 
 ### 7.1 Why a static limit per segment
@@ -402,8 +419,8 @@ The first three decide whether the idea can run as designed; the others are smal
    link [D13]. The copy and decode both use the GPU's memory bandwidth; published measurements on other
    machines show about 20 % (GPUWeaver and others; references in report 1).
 5. **One prefill engine serves three decode engines.** On the public trace prefill took 244 ms at the
-   median and 1,019 ms at the 90th percentile for turns with earlier KV, part of it waiting behind other
-   requests [D14, inference]. A longer prefill gives the early load more time, so the late-turn numbers
+   median and 1,019 ms at the 90th percentile for turns with earlier KV; over all requests 138 of 419 ms
+   on average are waiting behind other requests (section 6.3) [D14]. A longer prefill gives the early load more time, so the late-turn numbers
    depend on it.
 
 ## 10. Where this stands
