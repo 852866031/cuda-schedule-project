@@ -1,6 +1,6 @@
 # 3. When should we disaggregate prefill and decode?
 
-[Motivation](#motivation) · [KV cache](#how-to-transfer-the-kv-cache) · [Recomputation](#11-avoid-prompt-recomputation) · [Transfer](#12-choose-a-transfer-method) · [Routing](#13-choose-where-each-request-runs) · [GPU allocation](#14-allocate-four-gpus) · [Selected configurations](#15-choose-the-two-configurations-for-comparison)
+[Motivation](#motivation) · [Why disaggregate?](#why-disaggregate-prefill-and-decode) · [Uniform baseline](#why-we-use-uniform-512) · [KV cache](#how-to-transfer-the-kv-cache) · [Recomputation](#11-avoid-prompt-recomputation) · [Transfer](#12-choose-a-transfer-method) · [Routing](#13-choose-where-each-request-runs) · [GPU allocation](#14-allocate-four-gpus) · [Selected configurations](#15-configurations-for-the-main-comparison)
 
 ## Motivation
 
@@ -10,23 +10,71 @@ A model reads the prompt during **prefill** and returns the first token. It save
 
 ![GPU assignments for Uniform, Disaggregate 1P3D and Disaggregate 2P2D](figures/pd_setup/roles.png)
 
-**Uniform** can use any GPU for either task. A long prompt can share a step with ongoing replies and delay their next tokens. Splitting prompt work into smaller chunks may shorten each interruption but take more steps to return the first token.
+In **Uniform**, each GPU handles both stages. In **Disaggregate 1P3D**, one GPU reads prompts and three generate replies. In **Disaggregate 2P2D**, two GPUs handle each stage.
 
-In the **Disaggregate** setup, dedicated GPUs handle prefill. For a reply longer than one token, the new request has to find space on a decode GPU and move its cache there. That delay can appear **between the first two tokens**, even when the first token arrives quickly. A fixed split also leaves fewer GPUs available when one stage gets busy.
+### Where the user waits
 
-We use three client-side latency metrics to assess the trade-offs between Uniform and Disaggregate. We measure all three in milliseconds. Lower is better.
+![A five-token reply with 100 ms TTFT, a 60 ms first gap and later gaps of 30, 40 and 30 ms. TPOT averages all four gaps to 40 ms per token.](figures/pd_setup/slo_metrics.png)
 
-| SLO metric | How we measure it | What it reveals |
-|---|---|---|
-| **Time to first token (TTFT)** | From sending the request to receiving token 1 | Startup delay, including queueing and prefill |
-| **First-to-second token gap** | From receiving token 1 to receiving token 2 | The pause after the reply starts. In Disaggregate this includes waiting for decode space, transferring KV and generating token 2 |
-| **Streaming latency (TPOT / TPIL)** | **TPOT** averages all gaps in one reply, including the first. **TPIL** measures individual gaps from token 2 → 3 onward | TPOT shows average generation speed per reply. P99 TPIL exposes long pauses that the average can hide |
+**Time to first token (TTFT)** includes queueing and prefill. The **first gap** runs from token 1 to token 2. In Disaggregate it includes waiting for decode space, transferring KV and generating token 2.
 
-For a reply of *N* tokens, TPOT is the time from token 1 to token *N* divided by (*N* − 1). The logs call the individual gaps after the first one `later_itl`. We pool those gaps across replies to compute the 99th percentile (P99).
+**Time per output token (TPOT)** averages all gaps in one reply, including the first. To find pauses that an average can hide, we also measure individual later gaps (**TPIL**). We pool those gaps from token 2 → 3 onward across replies and report the 99th percentile (P99). The logs call them `later_itl`.
+
+## Why disaggregate prefill and decode?
+
+### One new prompt can interrupt eight replies
+
+Eight users are already getting one token per step from GPU 3. We send a ninth request with **8,192 fresh input tokens** to that same GPU. In Uniform, the scheduler can put part of the new prompt into the same step as the eight decode tokens. Everyone waits for that longer step to finish.
+
+![Measured token arrivals for eight replies on GPU 3. After the new prompt arrives, the same 180 ms gap appears in every row.](figures/pd_setup/stream_pause.png)
+
+Read one row from left to right. Before the arrival, tokens come about **13 ms** apart. During prefill, all eight users see a pause of about **180 ms** at the same time. The [client timestamps](figures/pd_setup/token_arrivals.csv) show one trial with a budget of 2,048 tokens per step.
+
+### Chunked prefill shortens each interruption
+
+Uniform can split the prompt across more steps. The budget covers **all tokens in a step**. With eight decode tokens, a 512-token budget leaves 504 positions for the new prompt. Each time a chunk finishes, the eight replies advance by one token each.
+
+![The same prompt takes five mixed steps at a budget of 2,048 and seventeen at 512. Each box shows the number of prompt tokens processed in that step.](figures/pd_setup/chunking.png)
+
+Across three trials, the typical longest pause fell from **179.9 to 53.6 ms**. The ninth user waited **109 ms longer** for token 1 because the prompt took 17 steps instead of five.
+
+### A dedicated prefill GPU removes most of the interruption
+
+Now the new prompt goes to a different GPU. GPU 3 keeps generating the eight replies while the prefill GPU reads the input and sends the full KV cache asynchronously. The new request joins decode only when the cache is ready. GPU 3 never has to process the prompt itself.
+
+![Peak pauses across prompt sizes for both Uniform budgets and both Disaggregate layouts. The table compares the new user’s first two tokens at 8,192 input tokens.](figures/pd_setup/isolation.png)
+
+**For the eight existing users**, the 1P3D peak pause was **14.1 ms** with no new prompt and **18.6 ms** with 8,192 input tokens. Even Uniform 512 reached **53.6 ms**.
+
+**For the new user**, the first gap grew from **8.8 ms** on Uniform 512 to **93.8 ms** on 1P3D. But prefill finished early enough that token 2 still arrived **45 ms sooner** on 1P3D. Uniform 2,048 delivered token 2 fastest and caused the longest interruption.
+
+<details>
+<summary>How we measured peak pauses and what this test can tell us</summary>
+
+We ran Qwen3-8B on four A100s. Eight requests each generated 256 tokens on GPU 3. Once all eight had received at least 40 tokens, we sent one fresh prompt requesting eight output tokens, or sent nothing for the control. Both Disaggregate layouts used a 2,048-token budget and one active prefill GPU. All 30 transfers delivered the complete prompt cache.
+
+For each reply we took the longest gap ending in the next two seconds, then the median across eight replies. Each chart value is the median across three trials. We calculated time to token 2 directly in each trial, so the reported median can differ from the sum of the two median waits. [All 72 trials and Uniform chunk sizes](figures/pd_setup/interference.csv)
+
+We fixed GPU placement to isolate interference. The other replicas were idle. Comparing 1P3D and 2P2D under sustained demand requires the [full replay](#14-allocate-four-gpus).
+
+</details>
+
+### Why we use Uniform 512
+
+We chose **Uniform with chunked prefill and a 512-token step budget** because it better protects ongoing replies. We keep Uniform 2,048 as the faster-starting alternative and the equal-budget control.
+
+<details>
+<summary>Does the smaller budget also help on the 30-minute Bailian Coder replay?</summary>
+
+With [Dynamic Routing](#13-choose-where-each-request-runs), P99 of later gaps fell from **127.0 to 72.4 ms**. Median TTFT rose by **44 ms**. Both settings delivered about 1,277 output tokens per second.
+
+![Uniform 2,048 and 512 under Dynamic Routing, showing both startup cost and later pauses](figures/pd_setup/uniform.png)
+
+</details>
 
 ## Part 1. Find the optimal config
 
-Our goal is to reduce long pauses in ongoing replies while tracking what the incoming user pays. We select among the configurations tested on four GPUs with this workload.
+Can Disaggregate keep that advantage under sustained load? We need to move the full prompt cache without interrupting decode, decide where to send each request and choose how many GPUs to give each stage.
 
 | Fixed setting | Value |
 |---|---|
@@ -224,13 +272,7 @@ GPU busy time measures the fraction of time with a kernel active. Active KV is t
 
 </details>
 
-### 1.5 Choose the two configurations for comparison
-
-Uniform has a way to reduce interference without moving the cache. A smaller scheduling budget limits how much prompt work can enter any one step. On this replay the smaller budget reduced the 99th percentile of later gaps from 127.0 to 72.4 ms, while median time to first token increased by 44 ms.
-
-![Uniform 2,048 and 512 under Dynamic Routing, showing both startup cost and later pauses](figures/pd_setup/uniform.png)
-
-We chose **Uniform 512** as the stronger of the two tested Uniform settings for protecting an ongoing stream. **Uniform 2,048** remains the faster-starting alternative and the equal-budget control. The choice depends on which delay matters most.
+### 1.5 Configurations for the main comparison
 
 | Setting carried forward | Uniform 512 | Disaggregate 1P3D |
 |---|---|---|

@@ -89,6 +89,148 @@ def roles():
     text(220,567,"One prefill GPU sends the prompt cache to one decode GPU for each continuing reply.",12)
     finish("roles")
 
+def slo_metrics():
+    board(442,"MOTIVATION     /     SLO METRICS",
+          "How long does the user wait between tokens?",
+          "Example workload   ·   One request, five output tokens. Each dot marks a client send or receive event.")
+    stamps=[0,100,160,190,230,260]
+    points=[80+4*t for t in stamps]
+    for i,(left,right) in enumerate(zip(points,points[1:])):
+        c=[P,OLD,D,D,D][i]
+        line(left,242,right,242,c,3)
+        text((left+right)/2,218,f"{stamps[i+1]-stamps[i]} ms",12,c,True,"center")
+    for i,x in enumerate(points):
+        text(x,168,f"Token {i}" if i else "Send",13,INK,True,"center")
+        ax.scatter(x,242,s=92,facecolor=INK,edgecolor="white",lw=1.5,zorder=3)
+        text(x,268,f"{stamps[i]} ms",11,SUB,False,"center")
+    for i,(x,xx) in enumerate(zip(points,points[1:])):
+        c=[P,OLD,D,D,D][i]
+        left,right=x+3,xx-3
+        ax.plot([left,left,right,right],[288,298,298,288],color=c,lw=1.6)
+    text(280,321,"Time to first token (TTFT)",13,P,True,"center")
+    text(600,321,"First gap",13,OLD,True,"center")
+    text(920,321,"TPIL  ·  each later gap",13,D,True,"center")
+    text(80,378,"TPOT",14,U,True)
+    text(80,406,"Average of all four gaps, including the first",11,SUB)
+    ax.plot([480,480,1120,1120],[348,359,359,348],color=U,lw=1.6)
+    text(800,393,"(60 + 30 + 40 + 30) ÷ 4 = 40 ms per token",14,U,True,"center")
+    finish("slo_metrics")
+
+
+def stream_pause():
+    board(608,"WHY DISAGGREGATE?     /     UNIFORM     /     2,048 TOKENS PER STEP",
+          "One new prompt makes eight replies pause together",
+          "Each green mark is a token received by one user. Blank space between marks is time spent waiting.")
+    arrivals=rows("token_arrivals")
+    def xpos(ms):
+        return 145+(ms+200)*.82
+    # The workload and all eight client streams share the same clock.
+    text(32,178,"Workload",12,INK,True)
+    line(145,178,xpos(0),178,LINE,2)
+    line(682,178,1129,178,LINE,2)
+    text(227,162,"8 replies streaming",10,SUB,False,"center")
+    ax.scatter(xpos(0),178,marker="D",s=54,color=OLD)
+    text(xpos(0)+18,176,"New request arrives with 8,192 input tokens",12,OLD,True)
+    for tick in range(-200,1001,200):
+        x=xpos(tick)
+        line(x,202,x,499,LINE)
+        text(x,517,f"{tick:,}",11,SUB,False,"center")
+    ax.plot([xpos(0)]*2,[185,500],color=OLD,lw=1.3,ls="--",zorder=1)
+    for j in range(8):
+        y=249+33*j
+        ts=vals([r for r in arrivals if int(r["reply"])==j+1],"relative_ms")
+        k=np.argmax(np.diff(ts))
+        left,right=xpos(ts[k]),xpos(ts[k+1])
+        if not j:
+            text((left+right)/2,214,f"{ts[k+1]-ts[k]:.0f} ms pause",12,OLD,True,"center")
+            ax.annotate("",xy=(left,230),xytext=(right,230),
+                        arrowprops=dict(arrowstyle="<->",lw=1.2,color=OLD,shrinkA=0,shrinkB=0))
+        box(left,y-13,right-left,26,PALE[OLD],0)
+        text(32,y,f"Reply {j+1}",11,INK,True)
+        line(145,y,1129,y,"#edf2f5")
+        ax.vlines(xpos(ts),y-10,y+10,color=D,lw=1.9,zorder=3)
+    text(637,548,"Milliseconds relative to the new request",12,SUB,False,"center")
+    line(32,568,1168,568)
+    text(32,589,"GPU 3   ·   Qwen3-8B   ·   Trial 3 of 3. Shading marks the longest gap in each reply. The view ends one second after arrival.",11,SUB)
+    finish("stream_pause")
+
+
+def interference_median(layout,n,key):
+    data=rows("interference",layout=layout,prompt_tokens=str(n))
+    assert len(data)==3
+    return np.median(vals(data,key))
+
+
+def chunking():
+    board(525,"WHY DISAGGREGATE?     /     CHUNKED PREFILL",
+          "A smaller step gives each reply more chances to advance",
+          "The same 8,192 input tokens share a GPU with eight replies. Each step spends eight tokens on decode, one per reply.")
+    for j,(budget,c) in enumerate([(2048,P),(512,U)]):
+        y=179+158*j
+        layout=f"Uniform {budget}"
+        data=rows("interference",layout=layout,prompt_tokens="8192")
+        schedule,={r["gpu3_prompt_tokens_by_step"] for r in data}
+        chunks=list(map(int,schedule.split()))
+        assert sum(chunks)==8192 and max(chunks)==budget-8
+        text(32,y,f"Uniform {budget:,}",14,c,True)
+        text(261,y,f"{budget:,} − 8 = {chunks[0]:,} prompt tokens per full step",12,INK,True)
+        text(1168,y,f"{len(chunks)} steps",14,c,True,"right")
+        width=(1136-5*(len(chunks)-1))/len(chunks)
+        for i,n in enumerate(chunks):
+            x=32+i*(width+5)
+            box(x,y+24,width,40,c if i<len(chunks)-1 else PALE[c],4)
+            text(x+width/2,y+44,f"{n:,}",11,"white" if i<len(chunks)-1 else c,True,"center")
+        peak=interference_median(layout,8192,"peak_ms")
+        ttft=interference_median(layout,8192,"ttft_ms")
+        text(32,y+94,f"Existing replies     Peak pause   {peak:.1f} ms",12,D,True)
+        text(625,y+94,f"New request     Time to first token   {ttft:.1f} ms",12,OLD,True)
+        line(32,y+124,1168,y+124)
+    text(32,491,"Each box is one scheduling step. Numbers count prompt tokens, including the smaller final chunk. Box width does not show time.",11,SUB)
+    finish("chunking")
+
+
+def isolation():
+    board(768,"WHY DISAGGREGATE?     /     FIXED GPU PLACEMENT",
+          "Moving prefill off GPU 3 keeps the eight replies flowing",
+          "GPU 3 generates all eight replies. Uniform reads the new prompt on GPU 3. Both Disaggregate layouts read it on another GPU.")
+    layouts=[("Uniform 2048","Uniform 2,048",P),("Uniform 512","Uniform 512",U),
+             ("1P3D","Disaggregate 1P3D",D),("2P2D","Disaggregate 2P2D",GOLD)]
+    text(32,170,"Peak pause in ongoing replies (ms)",14,INK,True)
+    text(1168,170,"Shorter is better",11,SUB,False,"right")
+    sizes=[0,512,2048,4096,8192,16384]
+    for tick in range(0,251,50):
+        y=425-.81*tick
+        text(86,y,str(tick),10,SUB,False,"right")
+        line(96,y,1168,y)
+    for i,n in enumerate(sizes):
+        center=185+i*178
+        text(center,448,f"{n:,}" if n else "No arrival",11,INK,True,"center")
+        for j,(layout,_,c) in enumerate(layouts):
+            value=interference_median(layout,n,"peak_ms")
+            x=center+(j-1.5)*34
+            box(x-14,425-.81*value,28,.81*value,c,1)
+            text(x,413-.81*value,f"{value:.0f}",9,c,True,"center")
+    text(632,476,"New prompt length (input tokens)",11,SUB,False,"center")
+    for j,(_,name,c) in enumerate(layouts):
+        x=[118,354,580,861][j]
+        box(x,196,19,12,c,2)
+        text(x+28,202,name,11,c,True)
+    line(32,500,1168,500)
+    text(32,531,"At 8,192 input tokens",13,INK,True)
+    for x,label in [(452,"Peak pause"),(650,"New user’s TTFT"),(850,"Token 1 to 2"),(1080,"Send to token 2")]:
+        text(x,531,label,12,INK,True,"center")
+    for j,(layout,name,c) in enumerate(layouts):
+        y=571+j*35
+        box(32,y-7,19,14,c,2)
+        text(64,y,name,12,c,True)
+        for x,key in zip([452,650,850,1080],["peak_ms","ttft_ms","first_gap_ms","time_to_token_2_ms"]):
+            value=interference_median(layout,8192,key)
+            text(x,y,f"{value:.1f} ms",12,INK,True,"center")
+    line(32,707,1168,707)
+    text(32,736,"Peak pause uses the longest gap per reply in two seconds, then the median across eight replies. Each result is the median of three trials.",11,SUB)
+    finish("isolation")
+
+
 def storage():
     board(764,"1.1     /     ORIGINAL STORAGE PATH",
           "How vLLM and LMCache store a 4,138-token prompt",
@@ -559,7 +701,7 @@ def timeline(layouts=("1P3D", "2P2D")):
     finish("timeline_compare" if paired else "timeline_"+layouts[0].lower())
 
 def budgets():
-    board(465,"1.5     /     UNIFORM     /     DYNAMIC ROUTING",
+    board(465,"UNIFORM BASELINE     /     DYNAMIC ROUTING",
           "Smaller chunks reduce long pauses but delay the first token",
           "Bailian Coder, four mixed GPUs. The budget covers all prompt and decode tokens in one scheduling step.")
     for x,s in [(32,"Latency, ms"),(471,"2,048 tokens per step"),(830,"512 tokens per step")]:
@@ -580,6 +722,10 @@ def budgets():
 
 if __name__ == "__main__":
     roles()
+    slo_metrics()
+    stream_pause()
+    chunking()
+    isolation()
     storage()
     handoff()
     history()
