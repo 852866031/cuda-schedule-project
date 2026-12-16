@@ -90,7 +90,7 @@ def roles():
     finish("roles")
 
 def slo_metrics():
-    board(442,"MOTIVATION     /     SLO METRICS",
+    board(493,"MOTIVATION     /     SLO METRICS",
           "How long does the user wait between tokens?",
           "Example workload   ·   One request, five output tokens. Each dot marks a client send or receive event.")
     stamps=[0,100,160,190,230,260]
@@ -109,11 +109,13 @@ def slo_metrics():
         ax.plot([left,left,right,right],[288,298,298,288],color=c,lw=1.6)
     text(280,321,"Time to first token (TTFT)",13,P,True,"center")
     text(600,321,"First gap",13,OLD,True,"center")
-    text(920,321,"TPIL  ·  each later gap",13,D,True,"center")
-    text(80,378,"TPOT",14,U,True)
-    text(80,406,"Average of all four gaps, including the first",11,SUB)
-    ax.plot([480,480,1120,1120],[348,359,359,348],color=U,lw=1.6)
-    text(800,393,"(60 + 30 + 40 + 30) ÷ 4 = 40 ms per token",14,U,True,"center")
+    text(920,321,"TPOT",13,D,True,"center")
+    text(460,366,"Avg TPOT",14,U,True,"right")
+    ax.plot([480,480,1120,1120],[356,367,367,356],color=U,lw=1.6)
+    text(800,394,"(60 + 30 + 40 + 30) ÷ 4 = 40 ms per token",14,U,True,"center")
+    box(32,427,1136,48,PALE[D])
+    text(55,451,"Focus   ·   P90 and P99 TPOT",13,D,True)
+    text(364,451,"We pool the green gaps across replies, starting with token 2 to token 3.",12,INK)
     finish("slo_metrics")
 
 
@@ -690,8 +692,8 @@ def timeline(layouts=("1P3D", "2P2D")):
     text(1167,1203,"Grouped by scheduled arrival  ·  logarithmic scales  ·  lower is better",11,SUB,False,"right")
     panel(1235,"ttft_median_ms","Median TTFT","ms",U,(50,550000),[100,1000,10000,100000],["100","1k","10k","100k"],log=True,h=86)
     panel(1344,"first_gap_median_ms","Median first gap","ms",OLD,(50,80000),[100,1000,10000],["100","1k","10k"],log=True,h=86)
-    panel(1453,"tpot_mean_ms","Mean TPOT","ms / token",D,(10,1000),[10,100,1000],log=True,h=86)
-    text(32,1621,"P = prefill. D = decode. The first gap runs from token 1 to token 2. Each reply with two or more tokens counts once for TPOT.",11,SUB)
+    panel(1453,"tpot_mean_ms","Avg TPOT","ms / token",U,(10,1000),[10,100,1000],log=True,h=86)
+    text(32,1621,"P = prefill. D = decode. Avg TPOT includes the first gap from token 1 to token 2. Each reply with at least two tokens counts once.",11,SUB)
     text(32,1655,"Latencies include replies that finish after minute 30. KV and queue rows show means over 20 one-second samples.",11,SUB)
     if explain:
         box(32,1690,1136,102,PALE[OLD])
@@ -701,13 +703,14 @@ def timeline(layouts=("1P3D", "2P2D")):
     finish("timeline_compare" if paired else "timeline_"+layouts[0].lower())
 
 def budgets():
-    board(465,"UNIFORM BASELINE     /     DYNAMIC ROUTING",
+    board(514,"UNIFORM BASELINE     /     DYNAMIC ROUTING",
           "Smaller chunks reduce long pauses but delay the first token",
           "Bailian Coder, four mixed GPUs. The budget covers all prompt and decode tokens in one scheduling step.")
     for x,s in [(32,"Latency, ms"),(471,"2,048 tokens per step"),(830,"512 tokens per step")]:
         text(x,176,s,13,INK,True)
     for j,(title,k,m) in enumerate([("Median time to first token","ttft_p50_ms",350),("99th percentile to first token","ttft_p99_ms",2100),
-                                  ("Median time to second token","token2_p50_ms",350),("99th percentile of later gaps","later_p99_ms",135)]):
+                                  ("Median time to second token","token2_p50_ms",350),
+                                  ("P90 TPOT","later_p90_ms",30),("P99 TPOT","later_p99_ms",135)]):
         y=227+j*49
         text(32,y,title,12,INK)
         for i,(lay,c) in enumerate([("Uniform 2048",HOST),("Uniform 512",U)]):
@@ -716,8 +719,8 @@ def budgets():
             box(x,y-9,200,18,PALE[c],1)
             box(x,y-9,200*v/m,18,c,1)
             text(x+289,y,f"{v:,.1f}",12,c,True,"right")
-    line(32,408,1168,408)
-    text(32,437,"Compare bars within each row. Later gaps start at token 2 to token 3. Both configurations delivered about 1,277 tokens/s.",11,SUB)
+    line(32,457,1168,457)
+    text(32,486,"Compare bars within each row. P90 and P99 TPOT pool individual gaps across replies, starting with token 2 to token 3.",11,SUB)
     finish("uniform")
 
 if __name__ == "__main__":

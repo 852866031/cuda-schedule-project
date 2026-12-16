@@ -14,11 +14,13 @@ In **Uniform**, each GPU handles both stages. In **Disaggregate 1P3D**, one GPU 
 
 ### Where the user waits
 
-![A five-token reply with 100 ms TTFT, a 60 ms first gap and later gaps of 30, 40 and 30 ms. TPOT averages all four gaps to 40 ms per token.](figures/pd_setup/slo_metrics.png)
+![A five-token reply with 100 ms TTFT and a 60 ms first gap. P90 and P99 TPOT use the green gaps of 30, 40 and 30 ms pooled across replies. Avg TPOT includes all four gaps and equals 40 ms per token.](figures/pd_setup/slo_metrics.png)
 
 **Time to first token (TTFT)** includes queueing and prefill. The **first gap** runs from token 1 to token 2. In Disaggregate it includes waiting for decode space, transferring KV and generating token 2.
 
-**Time per output token (TPOT)** averages all gaps in one reply, including the first. To find pauses that an average can hide, we also measure individual later gaps (**TPIL**). We pool those gaps from token 2 → 3 onward across replies and report the 99th percentile (P99). The logs call them `later_itl`.
+**We focus on P90 and P99 time per output token (TPOT)** to find long pauses during generation. We pool individual gaps across replies starting with token 2 → 3. P99 is the time at or below which 99% of those gaps fall.
+
+**Avg TPOT** averages all gaps within one reply, including the first gap. In the example above, the 60 ms first gap counts toward Avg TPOT. Only the three green gaps count toward P90 and P99 TPOT.
 
 ## Why disaggregate prefill and decode?
 
@@ -66,7 +68,7 @@ We chose **Uniform with chunked prefill and a 512-token step budget** because it
 <details>
 <summary>Does the smaller budget also help on the 30-minute Bailian Coder replay?</summary>
 
-With [Dynamic Routing](#13-choose-where-each-request-runs), P99 of later gaps fell from **127.0 to 72.4 ms**. Median TTFT rose by **44 ms**. Both settings delivered about 1,277 output tokens per second.
+With [Dynamic Routing](#13-choose-where-each-request-runs), **P99 TPOT fell from 127.0 to 72.4 ms**. P90 TPOT rose slightly from 26.5 to 27.3 ms, and median TTFT rose by 44 ms. Both settings delivered about 1,277 output tokens per second.
 
 ![Uniform 2,048 and 512 under Dynamic Routing, showing both startup cost and later pauses](figures/pd_setup/uniform.png)
 
@@ -231,7 +233,7 @@ The two prefill GPUs in 2P2D were busy only 16–18% of the time, yet each held 
 
 #### The same workload, side by side
 
-Read across each row. The top bars show scheduled requests per second. Dark blue counts requests where prefill reused at least 256 previously seen prefix tokens. Total demand is identical, while actual reuse differs. The bottom rows show median TTFT, median first gap and mean time per output token (TPOT).
+Read across each row. The top bars show scheduled requests per second. Dark blue counts requests where prefill reused at least 256 previously seen prefix tokens. Total demand is identical, while actual reuse differs. The bottom rows show median TTFT, median first gap and Avg TPOT.
 
 ![Side-by-side workload, GPU cache, queue pressure, TTFT, first gap and average TPOT for 1P3D and 2P2D](figures/pd_setup/timeline_compare.png)
 
@@ -255,7 +257,9 @@ The [server averages in the diagram](figures/pd_setup/prefill_wait.csv) cover al
 |---|---:|---:|
 | Median time to first token | 249 ms | 44.14 s |
 | Median gap between tokens 1 and 2 | 138 ms | 8.11 s |
-| Mean TPOT per reply | 24.75 ms | 282.92 ms |
+| P90 TPOT | 29.82 ms | 42.93 ms |
+| P99 TPOT | 46.38 ms | 52.19 ms |
+| Avg TPOT per reply | 24.75 ms | 282.92 ms |
 | Output tokens delivered per second | 1,274 | 1,075 |
 | Time to finish outstanding work after minute 30 | 183 s | 624 s |
 
@@ -266,7 +270,9 @@ The [server averages in the diagram](figures/pd_setup/prefill_wait.csv) cover al
 
 Each column uses the same 20-second bins and axis ranges. Following [D14](../pd_jit/results/fig_d14_jit_limit.png), the dark segment requires both a prefix seen earlier in replay order, including warm-up, and at least 256 cached input tokens reported by prefill. We counted 1,338 such arrivals for 1P3D and 1,381 for 2P2D. The other arrivals appear in light blue.
 
-The three latency rows use logarithmic scales. We group by scheduled arrival and include late completions. TTFT starts at actual send. The first gap and TPOT exclude one-token replies. For each bin we take the arithmetic mean of per-reply TPOT values, weighting short and long replies equally. A long first gap can therefore push the mean up even if later tokens arrive regularly.
+The three latency rows use logarithmic scales. We group by scheduled arrival and include late completions. TTFT starts at actual send. The first gap and Avg TPOT require at least two tokens. Each bin averages the replies’ Avg TPOT values, weighting short and long replies equally. A long first gap can raise this average even when later tokens arrive regularly.
+
+In the [replay data](figures/pd_setup/replays.csv), P90 and P99 TPOT use `later_p90_ms` and `later_p99_ms`. Each gap after token 2 counts once. The `tpot_*` columns summarize the distribution of per-reply averages.
 
 GPU busy time measures the fraction of time with a kernel active. Active KV is the vLLM cache pool size multiplied by reported occupancy. The allocated pool can stay large even when few pages are active. The [device table](figures/pd_setup/devices.csv) also records total GPU memory. We sampled the shared queue and retained prompts at one-second midpoints from logged events. A request can appear in both counts. The prefill queue sums the prefill engines. [Timeline data](figures/pd_setup/timeline.csv)
 
