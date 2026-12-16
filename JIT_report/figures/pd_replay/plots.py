@@ -27,38 +27,34 @@ def finish(name):
 
 
 def overview():
-    board(943,"PART 3     /     BAILIAN CODER     /     DYNAMIC ROUTING",
-          "How the two layouts compare over 30 minutes",
-          "Qwen3-8B on four A100s   ·   2,866 scheduled arrivals per layout   ·   Each pair of bars starts at zero and has its own scale.")
-    legend(171,"↓   Lower is better          ↑   Higher is better")
+    board(391,"PART 3     /     BAILIAN CODER     /     30-MINUTE REPLAY",
+          "Uniform 512 and Disaggregate 1P3D on the same 2,866 requests","")
+    legend(108,"↓   Lower is better          ↑   Higher is better")
     metrics=[
-        ("Median TTFT","Request sent to token 1","ttft_p50_ms","ms",1),
-        ("Median first gap","Token 1 to token 2","first_gap_p50_ms","ms",1),
-        ("Median time to token 2","Request sent to token 2","token2_p50_ms","ms",1),
-        ("P90 TPOT","90th percentile of later gaps","tpot_p90_ms","ms",1),
-        ("P99 TPOT","99th percentile of later gaps","tpot_p99_ms","ms",1),
-        ("Avg TPOT per reply","Includes the first gap","avg_tpot_mean_ms","ms",2),
-        ("Median time to last token","Request sent to final token","e2e_p50_ms","s",2),
-        ("Output rate","Tokens delivered during replay","output_s","tokens/s",0),
-        ("Time to finish remaining work","After minute 30","drain_s","s",0)]
-    for i,(title,subtitle,key,unit,precision) in enumerate(metrics):
-        row,col=divmod(i,3)
-        x,y=212+388*col,238+238*row
-        if not col:
-            line(32,y-36,1168,y-36)
-        else:
-            line(x-194,y-17,x-194,y+181)
+        ("TTFT","median, ms","ttft_p50_ms",1),
+        ("First gap","median, ms","first_gap_p50_ms",1),
+        ("Time to token 2","median, ms","token2_p50_ms",1),
+        ("P90 TPOT","ms / token","tpot_p90_ms",1),
+        ("P99 TPOT","ms / token","tpot_p99_ms",1),
+        ("Avg TPOT","ms / token","avg_tpot_mean_ms",2),
+        ("End-to-end","median, s","e2e_p50_ms",2),
+        ("Output rate","tokens / s","output_s",0),
+        ("Drain time","after 30 min, s","drain_s",0)]
+    base=331
+    line(24,base,1176,base,LINE,1.3)
+    for i,(title,unit,key,precision) in enumerate(metrics):
+        x=88+128*i
+        if i:
+            line(x-64,154,x-64,base,LINE,.8)
         arrow="↑" if key=="output_s" else "↓"
-        text(x,y,f"{arrow}  {title}",13,INK,True,"center")
-        text(x,y+27,subtitle,11,SUB,False,"center")
+        text(x,164,f"{arrow} {title}",10.5,INK,True,"center")
+        text(x,186,unit,10,SUB,False,"center")
         values=[float(RUN["main",l][key])/(1000 if key=="e2e_p50_ms" else 1) for l in COLORS]
-        base=y+181
-        line(x-151,base,x+151,base,LINE,1.3)
-        for center,v,c in zip([x-78,x+78],values,COLORS.values()):
-            h=107*v/max(values)
-            box(center-49,base-h,98,h,c,2)
-            text(center,base-h-16,f"{v:,.{precision}f} {unit}",12,c,True,"center")
-    line(32,916,1168,916)
+        for center,v,c in zip([x-28,x+28],values,COLORS.values()):
+            h=104*v/max(values)
+            box(center-20,base-h,40,h,c,1)
+            text(center,base-h-13,f"{v:,.{precision}f}",11,c,True,"center")
+    text(600,363,"Each pair has its own zero-based scale. End-to-end runs from send to last token. Drain time covers unfinished replies after minute 30.",10.5,SUB,False,"center")
     finish("overview")
 
 
