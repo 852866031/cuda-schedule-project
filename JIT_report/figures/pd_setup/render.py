@@ -90,36 +90,51 @@ def roles():
     finish("roles")
 
 def storage():
-    board(624,"1.1     /     ORIGINAL STORAGE PATH",
-          "How vLLM and LMCache store the same prompt",
-          "Example with 4,138 input tokens and no earlier cache hit. The GPU page size and host chunk size are different.")
-    for i,(title,sub,c) in enumerate([("Prefill GPU","vLLM pages",P),("Host RAM","LMCache MP chunks",HOST),
-                                      ("Decode GPU","Original lookup",D)]):
+    board(764,"1.1     /     ORIGINAL STORAGE PATH",
+          "How vLLM and LMCache store a 4,138-token prompt",
+          "4,138 tokens = 16 full chunks of 256 tokens + 42 tokens left over")
+    for i,(title,sub,c) in enumerate([("Input prompt","4,138 tokens",INK),("Prefill GPU","vLLM pages",P),
+                                      ("Host RAM","LMCache MP chunks",HOST),("Decode GPU","Original lookup",D)]):
         y=189+137*i
         text(32,y,title,14,c,True)
         text(32,y+30,sub,12,SUB)
         line(32,y+87,1168,y+87)
-    # Show a 256-position group of GPU pages and magnify the last three pages.
-    text(285,172,"One group of 16 GPU pages",11,P,True)
-    for i in range(16):box(285+18*i,196,15,24,P,2)
-    text(285,242,"16 positions per page",11,SUB)
-    text(602,205,"× 16",16,INK,True)
-    text(699,205,"+",18,INK,True)
-    text(780,172,"Tail on the GPU",11,OLD,True)
-    for i in range(3):
-        box(780+i*120,193,110,30,PALE[OLD],3)
-        box(780+i*120,193,(110 if i<2 else 110*10/16),30,OLD,3)
-        text(780+i*120+55,245,["16 valid","16 valid","10 of 16 valid"][i],10,SUB,False,"center")
+
+    # Chunk numbers run left to right. The final slot shows its actual fill fraction.
+    text(285,170,"Tokens 1–4,096",12,P,True)
+    text(780,170,"Tokens 4,097–4,138",12,OLD,True)
     for i in range(16):
-        box(285+24*i,310,20,28,HOST,2)
-        box(285+24*i,447,20,28,D,2)
-    text(285,365,"16 complete chunks × 256 = 4,096 tokens",11,INK,True)
-    text(780,324,"42 tokens do not fill a chunk",12,OLD,True)
-    text(780,358,"No host entry for the tail",11,SUB)
-    text(285,502,"Up to 4,096 tokens available from this store",11,INK,True)
-    text(780,461,"Recompute at least 42 tokens",12,OLD,True)
-    text(780,495,"A pending write can leave a larger gap",11,SUB)
-    text(32,587,"This example assumes the original connector, no local decode hit and a fresh prompt. The tail is enlarged for clarity.",11,SUB)
+        box(285+27*i,190,24,32,P,3)
+        text(297+27*i,206,str(i+1),10,"white",True,"center")
+    text(285,246,"16 complete chunks, 256 tokens each",11,SUB)
+    text(747,205,"+",18,INK,True,"center")
+    box(780,190,350,32,PALE[OLD],3)
+    box(780,190,350*42/256,32,OLD,3)
+    text(809,206,"42",11,"white",True,"center")
+    text(984,206,"214 unused positions",10.5,OLD,True,"center")
+    text(780,246,"42 of 256 tokens in the last chunk",11,OLD,True)
+
+    text(285,309,"Each full chunk uses 16 GPU pages",11,P,True)
+    for i in range(16):box(285+21*i,332,18,25,P,2)
+    text(285,382,"16 pages × 16 positions = 256 tokens",11,SUB)
+    text(643,345,"× 16",15,INK,True)
+    text(747,345,"+",18,INK,True,"center")
+    text(780,309,"The last 42 tokens use three pages",11,OLD,True)
+    for i,n in enumerate([16,16,10]):
+        x=780+i*120
+        box(x,330,110,30,PALE[OLD],3)
+        box(x,330,110*n/16,30,OLD,3)
+        text(x+55,382,f"{n} of 16 valid",10,SUB,False,"center")
+    for i in range(16):
+        box(285+27*i,447,24,28,HOST,2)
+        box(285+27*i,584,24,28,D,2)
+    text(285,502,"16 complete chunks stored in host RAM",11,INK,True)
+    text(780,461,"42 tokens do not fill a chunk",12,OLD,True)
+    text(780,495,"No host entry for the tail",11,SUB)
+    text(285,639,"Up to 4,096 tokens available from this store",11,INK,True)
+    text(780,598,"Recompute at least 42 tokens",12,OLD,True)
+    text(780,632,"A pending write can leave a larger gap",11,SUB)
+    text(32,725,"Fresh prompt, no local decode hit. The final chunk is enlarged to show how the 42 remaining tokens fit into GPU pages.",11,SUB)
     finish("storage")
 
 def handoff():
