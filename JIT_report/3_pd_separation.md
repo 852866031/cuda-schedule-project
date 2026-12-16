@@ -191,18 +191,15 @@ Read across each row. The top bars show scheduled requests per second. Dark blue
 
 #### How an earlier reply delays the next request
 
-1. **Request A already has token 1.** It waits for a decode GPU with enough free KV space. That wait lengthens A’s **first gap**. It cannot change A’s TTFT.
-2. **Prefill keeps A’s pages until the copy finishes.** In 2P2D, about 31 prompts on average still held pages on prefill, compared with fewer than one in 1P3D. The router holds requests outside the decode engines, so their own queues look nearly empty.
-3. **Request B arrives.** If prefill cannot allocate enough pages, B waits before it can start. This raises **B’s TTFT**. In the right column, the prefill queue starts growing persistently around minute 13. It averages about 345 waiting requests in the last minute.
+![Request A waits for decode space and keeps its KV pages on prefill. Request B then queues for prefill, delaying its first token.](figures/pd_setup/backpressure.png)
 
-**Where the extra time went.** The mean wait before the first prefill step grew by about **71 seconds**. The time from that step to token 1 grew by only **51 milliseconds**.
+Waiting for decode lengthens **A’s first gap**. If A’s KV pages leave too little space for B to start prefill, the same bottleneck also increases **B’s TTFT**.
 
-| Time on the prefill servers | 1P3D | 2P2D |
-|---|---:|---:|
-| Mean queue time before first scheduling | 0.135 s | 71.137 s |
-| Mean time from first scheduling to token 1 | 0.251 s | 0.302 s |
+In 2P2D, about 31 prompts on average still held pages on prefill, compared with fewer than one in 1P3D. The router holds requests outside the decode engines, so their own queues look nearly empty. In the 2P2D timeline, the prefill queue grows steadily from around minute 13 and averages about 345 requests in the last minute.
 
-These [vLLM counter averages](figures/pd_setup/prefill_wait.csv) cover all 3,725 requests per run, including warm-up and late completions. The timelines and client results below use the 2,866 measured arrivals. The two server intervals exclude client and network overhead.
+**Almost all the extra time came before prefill started.** The mean queue time grew by **71 seconds**. The mean time from the first prefill step to token 1 grew by **51 milliseconds**.
+
+The [server averages in the diagram](figures/pd_setup/prefill_wait.csv) cover all 3,725 requests per run, including warm-up and late completions. They exclude client and network overhead. The timelines and client results below use the 2,866 measured arrivals.
 
 | Dynamic Routing on the same 30 minutes | 1P3D | 2P2D |
 |---|---:|---:|

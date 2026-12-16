@@ -398,6 +398,63 @@ def balance():
     text(32,678,"A prompt can stay on prefill while it waits for a decode destination. The separate shared queue is shown in the timelines.",11,SUB)
     finish("balance")
 
+def backpressure():
+    board(804,"1.4     /     DECODE BACKPRESSURE     /     BAILIAN CODER",
+          "Why two prefill GPUs took longer to return the first token",
+          "Moving from 1P3D to 2P2D leaves two GPUs to finish replies. When both run low on KV space, new prompts can stall.")
+    steps=[(32,D,"A waits for decode","A already has token 1.","A waits longer for token 2."),
+           (429,P,"Prefill keeps A’s KV","The copy must finish before","prefill can release the pages."),
+           (826,OLD,"B waits for prefill","B queues before prefill starts.","B waits longer for token 1.")]
+    for i,(x,c,title,first,second) in enumerate(steps):
+        box(x,169,342,237,PALE[c])
+        box(x+18,188,32,32,c,16)
+        text(x+34,204,str(i+1),12,"white",True,"center")
+        text(x+63,204,title,14,c,True)
+        text(x+171,339,first,12,INK,False,"center")
+        text(x+171,372,second,12,INK,True,"center")
+        if i<2:flow(x+351,x+388,286)
+    for i in range(2):
+        x=52+i*156
+        box(x,244,146,33,D,5)
+        text(x+73,260,f"GPU {i+2}",11.5,"white",True,"center")
+    text(203,299,"Neither has room for A’s KV",11,D,True,"center")
+    # Schematic pages show a capacity constraint rather than measured occupancy.
+    for i in range(10):
+        x=452+30*i
+        box(x,244,26,33,P if i<9 else "white",3)
+        if i<3:text(x+13,260,"A",11,"white",True,"center")
+    text(600,299,"Only one page free",11,P,True,"center")
+    for i in range(3):
+        x=906+36*i
+        box(x,244,31,33,OLD,3)
+        text(x+15.5,260,"B",11,"white",True,"center")
+    flow(1023,1065,260,OLD)
+    box(1073,244,6,33,OLD,2)
+    text(997,299,"B needs three pages",11,OLD,True,"center")
+    text(32,437,"Page counts are illustrative. A prefill GPU can have spare compute but too few free KV pages to start the next prompt.",11,SUB)
+    line(32,469,1168,469)
+    text(32,504,"Measured time on the prefill servers",15,INK,True)
+    text(1168,504,"Mean per request   ·   3,725 requests per run, including warm-up",11,SUB,False,"right")
+    runs={r["layout"]:r for r in rows("prefill_wait")}
+    for x,key,title,scale,c in [
+        (32,"mean_queue_to_first_schedule_s","Waiting for the first prefill step",75,OLD),
+        (635,"mean_first_schedule_to_token_1_s","From the first step to token 1",.32,P)]:
+        text(x,555,title,13,c,True)
+        a,b=[float(runs[k][key]) for k in ("1P3D","2P2D")]
+        for i,(layout,v) in enumerate([("1P3D",a),("2P2D",b)]):
+            y=602+i*49
+            text(x,y,layout,12,INK,True)
+            box(x+78,y-10,340,20,"#edf3f6",2)
+            box(x+78,y-10,max(1.5,340*v/scale),20,c,1)
+            text(x+527,y,f"{v:.3f} s",13,c,True,"right")
+        delta = f"{b-a:.0f} s" if b-a>1 else f"{(b-a)*1000:.0f} ms"
+        text(x,702,f"+{delta} in 2P2D",16,c,True)
+    line(600,545,600,720)
+    line(32,738,1168,738)
+    text(32,771,"Compare bar lengths within each panel. The scales differ. Almost all of the additional wait came before prefill started.",11,SUB)
+    finish("backpressure")
+
+
 def timeline(layouts=("1P3D", "2P2D")):
     paired=len(layouts)==2
     title="Why did the second prefill GPU increase time to first token?" if paired else "Disaggregate "+layouts[0]+" on the 30-minute replay"
@@ -509,6 +566,7 @@ if __name__ == "__main__":
     routing()
     route_results()
     balance()
+    backpressure()
     timeline()
     for config in ["1P3D","2P2D"]:
         timeline((config,))
