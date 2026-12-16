@@ -168,30 +168,62 @@ def tails():
     finish("tails")
 
 
+def paired_handoff():
+    u,d=read("paired_handoff")
+    board(660,"3.3     /     BAILIAN CODER     /     ONE MATCHED REQUEST",
+          "Why did token 2 arrive later on Disaggregate 1P3D?",
+          f"Request {u['id']}   ·   {int(u['prompt']):,} input tokens   ·   Both runs reused {int(u['cached']):,} prefix tokens. Times start when the client sends the request.")
+    for x,label in [(363,"Token 1 received"),(701,"First gap"),(1058,"Token 2 received")]:
+        text(x,176,label,13,INK,True,"center")
+    for i,r in enumerate((u,d)):
+        y=252+i*125
+        c=COLORS[r["layout"]]
+        text(32,y-13,r["layout"],13,c,True)
+        text(32,y+17,"Same GPU" if not i else "Two GPUs",11,SUB)
+        first,gap=float(r["ttft_ms"]),float(r["gap_ms"])
+        for mid,ms,gpu in [(363,first,r["prefill_gpu"]),(1058,first+gap,r["decode_gpu"])]:
+            box(mid-106,y-44,212,88,PALE[c])
+            text(mid,y-15,f"GPU {gpu}",11,c,True,"center")
+            text(mid,y+14,f"{ms:,.1f} ms",15,INK,True,"center")
+        art.flow(481,939,y,c)
+        text(705,y-22,f"{gap:,.1f} ms",17,OLD if i else c,True,"center")
+        text(705,y+24,"The KV cache is already on GPU 0." if not i else
+             "Wait for space, copy KV, then decode.",11,SUB,False,"center")
+    line(32,451,1168,451)
+    text(32,484,"Inside the first gap on Disaggregate 1P3D",15,INK,True)
+    wait,copy=float(d["router_ms"]),float(d["copy_ms"])
+    for x,w,label,ms,c in [
+        (32,369,"Wait for decode memory",wait,OLD),
+        (416,303,"Copy KV over NVLink",copy,P),
+        (734,434,"Other scheduling, decode and delivery",gap-wait-copy,HOST)]:
+        box(x,512,w,82,PALE[c])
+        text(x+w/2,535,label,12,c,True,"center")
+        text(x+w/2,568,f"{ms:,.1f} ms",15,INK,True,"center")
+    text(32,630,"This request had the median first gap among the 45 requests that waited for decode memory in 1P3D. The arrows show order only.",11,SUB)
+    finish("paired_handoff")
+
+
 def handoffs():
     board(837,"3.3     /     DISAGGREGATE 1P3D     /     BAILIAN CODER",
-          "The longest first gaps cluster near the end of the replay",
-          "Each dot is one of 2,848 handoffs. A request waits for capacity when no decode GPU can reserve enough KV space.")
+          "Disaggregate 1P3D only    /    When did token 2 stall?",
+          "Both colors show the same 1P3D run. Each dot represents a request. Read down a column to compare waits and copies.")
     data=read("handoff_times")
     demand=[r for r in read("replay") if r["layout"]==SPLIT]
     t=art.vals(data,"trace_s")/60
     waits=art.vals(data,"capacity_wait").astype(bool)
     assert waits.sum()==45 and waits[t>=26].sum()==40
-    for x,c,s in [(193,D,"Space available immediately"),(531,OLD,"Waited for capacity")]:
+    for x,c,s in [(193,D,"2,803 found space right away"),(531,OLD,"45 waited for space")]:
         box(x,165,16,12,c,2)
         text(x+24,171,s,11,c,True)
     text(1168,171,"40 of 45 waits in the last four minutes",11,OLD,True,"right")
     for j,(label,unit,key,y,h,lim,ticks) in enumerate([
         ("Workload","requests / s","requests",205,93,(0,2.6),[0,1,2]),
-        ("First gap","ms  ·  log scale","gap_ms",334,132,(60,8000),[100,1000,5000]),
-        ("Router wait","ms  ·  log scale","router_ms",493,132,(.01,10000),[.1,10,1000]),
+        ("Token 1 to 2","seconds","gap_ms",334,132,(0,6),[0,2,4,6]),
+        ("Wait for space","seconds","router_ms",493,132,(0,6),[0,2,4,6]),
         ("NVLink copy","ms","copy_ms",651,92,(0,14),[0,6,12])]):
         text(30,y+h/2-12,label,12,INK,True)
         text(30,y+h/2+11,unit,10.5,SUB)
         a=art.fig.add_axes([193/1200,1-(y+h)/art.height,970/1200,h/art.height])
-        if j in (1,2):
-            a.set_yscale("log")
-            a.minorticks_off()
         a.set(xlim=(0,30),ylim=lim)
         a.set_axisbelow(True)
         a.axvspan(26,30,color=PALE[OLD],zorder=0)
@@ -203,7 +235,7 @@ def handoffs():
         if not j:
             a.bar((art.vals(demand,"start_s")+10)/60,art.vals(demand,key)/20,width=.31,color=P)
         else:
-            v=art.vals(data,key)
+            v=art.vals(data,key)/(1000 if j in (1,2) else 1)
             for mask,c in [(~waits,D),(waits,OLD)]:
                 a.scatter(t[mask],v[mask],s=15 if c==OLD else 5,color=c,alpha=.9 if c==OLD else .33,lw=0)
     text(678,788,"Scheduled arrival (minutes into replay)",12,SUB,False,"center")
@@ -312,6 +344,7 @@ if __name__=="__main__":
     for layout in COLORS:
         replay((layout,))
     tails()
+    paired_handoff()
     handoffs()
     scenarios()
     scenarios(public=True)

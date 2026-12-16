@@ -2,7 +2,7 @@
 
 ![Table of contents. Motivation and demonstration of why we disaggregate, choosing a PD setup, full workload replay and measurement, then workload comparisons.](figures/pd_setup/contents.png)
 
-[1. Motivation](#part-1-motivation) · [Demonstration](#why-disaggregate-prefill-and-decode) · [The 93.8 ms first gap](#why-did-token-2-take-another-938-ms) · [2. PD setup](#part-2-find-the-optimal-config) · [3. Full workload replay](#part-3-full-workload-replay-and-measurement) · [4. Workload comparisons](#part-4-when-does-each-layout-work-best)
+[1. Motivation](#part-1-motivation) · [Demonstration](#why-disaggregate-prefill-and-decode) · [The 93.8 ms first gap](#why-did-token-2-take-another-938-ms) · [2. PD setup](#part-2-find-the-optimal-config) · [3. Full workload replay](#part-3-full-workload-replay-and-measurement) · [4. Explore workload shape for Uniform/Disaggregate](#part-4-explore-workload-shape-for-uniformdisaggregate)
 
 <a id="motivation"></a>
 
@@ -359,7 +359,7 @@ Start with **Median first gap** and **P99 TPOT** near the bottom. In every one o
 - The top bars count scheduled arrivals. Dark blue marks reuse of at least 256 previously seen prefix tokens. The workloads match, but the caches evolve independently.
 - Active KV measures the occupied portion of each GPU’s cache pool. Total GPU memory stayed near 37.5–37.7 GiB. The CSV includes total memory, running requests and queues for each GPU. Busy time measures time with an active kernel. It does not measure the fraction of compute capacity used.
 - TTFT starts at actual send. Requests can send late while waiting for a parent. We group TTFT, first gap and Avg TPOT by scheduled arrival and include late completions. We measure time to token 2 directly for each continuing reply before taking the median.
-- P90 and P99 use gaps after token 2. The timeline bins gaps by when they end. The table includes all gaps from measured replies through completion. Output rate counts tokens delivered during the 30 minutes, including warm-up requests still running. It measures delivered throughput at this load.
+- P90 and P99 use gaps after token 2. The timeline bins gaps by when they end. The overview chart includes all gaps from measured replies through completion. Output rate counts tokens delivered during the 30 minutes, including warm-up requests still running. It measures delivered throughput at this load.
 - Both runs finished without errors or preemptions. All 2,848 handoffs in 1P3D transferred the complete prompt KV. The other 18 requests ended at token 1.
 
 </details>
@@ -372,15 +372,30 @@ Start with **Median first gap** and **P99 TPOT** near the bottom. In every one o
 
 **Why Avg TPOT rose by 2.34 ms.** The first gap contributes its duration divided by the number of gaps in that reply. Across replies this contribution rose from 0.14 to 1.48 ms per token. That accounts for about **1.34 ms** of the difference. The remaining **1.00 ms** came from the later gaps.
 
-### 3.3 When does the handoff become expensive?
+<a id="33-when-does-the-handoff-become-expensive"></a>
 
-The [single-prompt example](#why-did-token-2-take-another-938-ms) showed the cost of scheduling a handoff. In a sustained replay, the router sometimes had to wait for space **before it could even submit the transfer**.
+### 3.3 Why can token 2 take seconds on Disaggregate 1P3D?
 
-![Forty of 45 requests that waited for decode capacity arrived in the final four minutes. First gaps and router waits rose together, while NVLink copies stayed below 13 ms.](figures/pd_replay/handoffs.png)
+**Uniform 512** generates both tokens on the same GPU. **Disaggregate 1P3D** returns token 1 from the prefill GPU. Before it can generate token 2, one of the three decode GPUs must have room for the prompt’s KV cache. If none can reserve enough space, the request waits **before the copy starts**.
 
-Of [2,848 handoffs](figures/pd_replay/handoff_times.csv), 2,803 found space immediately. Their median first gap was **137 ms**. For the 45 that had to wait, the median first gap reached **1.29 s**. The median router wait was **1.10 s** and the median NVLink copy took **6.35 ms** in that group. Faster copying alone would leave the capacity wait in place.
+![The same request on both layouts. Uniform 512 returned token 2 after 605.7 ms. Disaggregate 1P3D returned it after 1,584.3 ms, including a 1,099.5 ms wait for decode memory.](figures/pd_replay/paired_handoff.png)
 
-## Part 4. When does each layout work best?
+For [request 27438](figures/pd_replay/paired_handoff.csv), 1P3D delivered token 1 about **297 ms earlier** but token 2 about **979 ms later**. Waiting for space took **1,100 ms**. The NVLink copy took **7.5 ms**.
+
+**How often did this happen?** Of the 2,848 replies that needed a second token on 1P3D, 2,803 found space immediately. Their median first gap was **137 ms**. The other 45 had a median first gap of **1.29 s**. The example above is the middle request in that smaller group.
+
+<details>
+<summary>Disaggregate 1P3D only · Where the 45 waits occurred during the replay</summary>
+
+![In Disaggregate 1P3D, 40 of the 45 requests that waited for decode memory were scheduled in the final four minutes. Their first gaps and memory waits rose together.](figures/pd_replay/handoffs.png)
+
+Both colors represent **Disaggregate 1P3D**. Green requests found space immediately. Orange requests waited. Read down the shaded final four minutes. The first gap and the wait for space rise together into seconds, while [every NVLink copy](figures/pd_replay/handoff_times.csv) stays below 13 ms.
+
+</details>
+
+<a id="part-4-when-does-each-layout-work-best"></a>
+
+## Part 4. Explore workload shape for Uniform/Disaggregate
 
 We kept both setups fixed. First we controlled prompt length, reply length and arrival timing with synthetic inputs. Then we changed the replay window and arrival rate on the public trace.
 

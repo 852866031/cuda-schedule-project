@@ -106,6 +106,7 @@ def main_series(path, arm, req, meta, stats, earlier):
     shared=read(path/"backpressure.csv") if arm=="B" else []
     if arm=="B":
         times={r["id"]:float(r["trace_s"]) for r in req}
+        paired_handoff(req,path)
         points=[dict(trace_s=times[r["id"]], capacity_wait=int(r["capacity_wait"]=="True"),
                      router_ms=float(r["shared_ms"]),copy_ms=float(r["copy_ms"]),gap_ms=float(r["gap_ms"]))
                 for r in read(path/"strict_handoffs.csv") if r["measured"]=="True"]
@@ -129,6 +130,24 @@ def main_series(path, arm, req, meta, stats, earlier):
                 row[f"gpu{g}_{k}"]=data[g,i]
         bins.append(row)
     return bins,quantiles
+
+
+def paired_handoff(split_requests,path):
+    """Match the median first gap among capacity waits to the same Uniform request."""
+    blocked=[r for r in read(path/"strict_handoffs.csv")
+             if r["measured"]=="True" and r["capacity_wait"]=="True"]
+    selected=sorted(blocked,key=lambda r:float(r["gap_ms"]))[len(blocked)//2]
+    assert np.isclose(float(selected["gap_ms"]),np.median(values(blocked,"gap_ms")))
+    pair=[]
+    for arm,requests in [("A512",read(RUNS/"A512/cohort.csv")),("B",split_requests)]:
+        r,=[r for r in requests if r["id"]==selected["id"]]
+        pair.append(dict(layout=ARMS[arm],id=r["id"],trace_s=r["trace_s"],prompt=r["nin"],
+                         cached=r["first_cached"],output=r["nout"],prefill_gpu=r["gpu"],
+                         decode_gpu=r["dgpu"] or r["gpu"],ttft_ms=float(r["ttft"]),
+                         gap_ms=float(r["gap"]),router_ms=float(selected["shared_ms"]) if arm=="B" else "",
+                         copy_ms=float(selected["copy_ms"]) if arm=="B" else ""))
+    assert all(pair[0][k]==pair[1][k] for k in ("trace_s","prompt","cached","output"))
+    write("paired_handoff",pair)
 
 
 if __name__=="__main__":

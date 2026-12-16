@@ -76,7 +76,7 @@ def contents():
          "Complete KV transfers, NVLink, routing and the split of four GPUs."),
         (U,"Full workload replay\nand measurement","How do Uniform 512 and Disaggregate 1P3D compare?",
          "30 minutes of Bailian Coder   ·   Startup, streaming pauses and throughput."),
-        (OLD,"When does each\nlayout work best?","What changes with prompt length, bursts and arrival rate?",
+        (OLD,"Explore workload shape\nfor Uniform/Disaggregate","What changes with prompt length, bursts and arrival rate?",
          "Synthetic workloads and public trace windows   ·   The same two setups.")]
     for i,(c,title,question,detail) in enumerate(sections):
         y=155+107*i
