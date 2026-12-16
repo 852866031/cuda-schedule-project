@@ -65,6 +65,102 @@ def finish(name):
     fig.savefig(HERE / (name+".png"), dpi=165, facecolor="white")
     plt.close(fig)
 
+def contents():
+    board(479,"TABLE OF CONTENTS     /     QWEN3-8B     /     FOUR A100 GPUs",
+          "When does disaggregation help the user?",
+          "Start with nine requests on one node, choose a setup, then compare the two designs on a public trace.")
+    sections=[
+        (P,"Motivation","Demonstration   ·   Why disaggregate prefill and decode?",
+         "Eight replies, one new prompt and the wait between tokens 1 and 2."),
+        (D,"Choose the best PD setup","How do we keep decode running during a handoff?",
+         "Complete KV transfers, NVLink, routing and the split of four GPUs."),
+        (U,"Full workload replay\nand measurement","How do Uniform 512 and Disaggregate 1P3D compare?",
+         "30 minutes of Bailian Coder   ·   Startup, streaming pauses and throughput.")]
+    for i,(c,title,question,detail) in enumerate(sections):
+        y=155+107*i
+        box(32,y,1136,93,PALE[c])
+        box(48,y+20,53,53,c,8)
+        text(74.5,y+46.5,f"{i+1:02}",15,"white",True,"center")
+        text(122,y+46.5,title,15,c,True)
+        text(450,y+31,question,13,INK,True)
+        text(450,y+63,detail,11.5,SUB)
+    finish("contents")
+
+
+def first_gap():
+    data=rows("first_gap")
+    events={r["event"]:float(r["ms_since_token_1"]) for r in data}
+    keys=["token_1","send_decode","reserved","submitted","copy_done","received","admitted","token_2"]
+    times=[events[k] for k in keys]
+    gap=times[-1]
+    copy=float(next(r for r in data if r["event"]=="peer_copy")["gpu_duration_ms"])
+    steps=[r for r in data if r["event"]=="schedule"]
+    admitted=next(r for r in steps if int(r["batch_size"])==9)
+    assert np.isclose(gap,interference_median("1P3D",8192,"first_gap_ms"))
+    board(1036,"WHY DISAGGREGATE?     /     DISAGGREGATE 1P3D     /     8,192 INPUT TOKENS",
+          f"Why a {copy:.2f} ms NVLink copy comes with a {gap:.1f} ms first gap",
+          "The clock starts when request 9 receives token 1 from GPU 0. GPU 3 is already generating eight replies.")
+    x=lambda ms: 224+898*ms/gap
+    text(32,171,"Workload",13,INK,True)
+    text(224,171,"Token 1 received",11,P,True)
+    text(1122,171,"Token 2 received",11,P,True,"right")
+    text(32,198,"Request 9",11,P,True)
+    line(x(0),198,x(gap),198,P,2)
+    ax.scatter([x(0),x(gap)],[198,198],s=54,color=P)
+    text(32,243,"Requests 1–8",11,D,True)
+    text(32,264,"Tokens received",10,SUB)
+    for i in range(8):
+        tokens=[float(r["ms_since_token_1"]) for r in data if r["event"]=="ongoing_token" and int(r["detail"])==i+1]
+        y=222+i*8
+        line(x(0),y,x(gap),y,"#e6eef1")
+        ax.vlines([x(t) for t in tokens],y-3,y+3,color=D,lw=2.5)
+    text(32,313,"GPU 3 batches",11,INK,True)
+    text(32,336,"Start time (ms)",10,SUB)
+    for i,r in enumerate(steps):
+        t=float(r["ms_since_token_1"])
+        c=D if int(r["batch_size"])==8 else U
+        box(x(t)-28,297,56,28,c,4)
+        text(x(t),311,f"#{i+1}",11,"white",True,"center")
+        text(x(t),340,f"{t:.1f}",11,c,True,"center")
+        line(x(t),350,x(t),373,LINE)
+    text(32,390,"Request 9",11,INK,True)
+    text(32,411,"Elapsed time (ms)",10,SUB)
+    colors=[HOST,P,HOST,GOLD,OLD,U,D]
+    for i,(a,b,c) in enumerate(zip(times,times[1:],colors)):
+        box(x(a),373,x(b)-x(a)-1,33,c,1)
+        text((x(a)+x(b))/2,389,chr(65+i),10,"white",True,"center")
+    for t in [0,10,20,30,40,50,60,70,80,gap]:
+        text(x(t),424,f"{t:g}" if t!=gap else f"{t:.1f}",10,SUB,False,"center")
+    text(221,459,"Batches 1–4   ·   Eight ongoing replies",11,D,True)
+    text(1122,459,"Batches 5–7   ·   Request 9 joins the eight",11,U,True,"right")
+    line(32,483,1168,483)
+    for xx,s in [(32,"Stage"),(330,"Duration"),(474,"Ends at"),(600,"What happens on the way to token 2")]:
+        text(xx,512,s,12,INK,True)
+    descriptions=[
+        ("Submit request","The client sends token 1 and the prompt to the decode server."),
+        ("Reserve KV pages","Batch 1 is already set. GPU 3 reserves pages during batch 2 scheduling."),
+        ("Start the transfer","The worker submits the copy to a background thread."),
+        ("Copy KV",f"NVLink takes {copy:.2f} ms of this interval. The rest is software overhead."),
+        ("Notice completion","The worker checks the copy after batch 3 has been scheduled."),
+        ("Join a batch","Batch 4 is scheduled before the result is processed. Batch 5 adds request 9."),
+        ("Return token 2",f"The forward pass takes {float(admitted['gpu_duration_ms']):.1f} ms. The client also waits for the result.")]
+    for i,((title,desc),c) in enumerate(zip(descriptions,colors)):
+        y=555+i*47
+        line(32,y-23,1168,y-23)
+        box(32,y-14,28,28,c,4)
+        text(46,y,chr(65+i),11,"white",True,"center")
+        text(74,y,title,12,INK,True)
+        text(330,y,f"{times[i+1]-times[i]:.1f} ms",12,c,True)
+        text(474,y,f"{times[i+1]:.1f} ms",11,SUB)
+        text(600,y,desc,10.5,INK)
+    box(32,880,1136,83,PALE[U])
+    text(53,904,"Why the extra scheduling cycles?",13,U,True)
+    text(53,936,"vLLM can schedule the next batch before it reads the previous result. The scheduler learns that KV is ready through that result.",11,INK)
+    text(32,994,"Trial 1 of 3, the median first gap. Batch times mark scheduling starts. The scheduler records admission during batch 5.",10.5,SUB)
+    text(32,1017,"GPU durations overlap the intervals above. Time after admission includes processing and delivery, which the logs cannot fully separate.",10.5,SUB)
+    finish("first_gap")
+
+
 def roles():
     board(598,"MOTIVATION     /     FOUR FULL MODEL REPLICAS",
           "Which GPU reads the next prompt?",
@@ -294,7 +390,7 @@ def isolation():
 
 
 def storage():
-    board(764,"1.1     /     ORIGINAL STORAGE PATH",
+    board(764,"2.1     /     ORIGINAL STORAGE PATH",
           "How vLLM and LMCache store a 4,138-token prompt",
           "4,138 tokens = 16 full chunks of 256 tokens + 42 tokens left over")
     for i,(title,sub,c) in enumerate([("Input prompt","4,138 tokens",INK),("Prefill GPU","vLLM pages",P),
@@ -342,7 +438,7 @@ def storage():
     finish("storage")
 
 def handoff():
-    board(754,"1.1     /     FULL CACHE DELIVERY",
+    board(754,"2.1     /     FULL CACHE DELIVERY",
           "How all 4,138 prompt tokens reach decode",
           "The original host store left out the last 42 tokens. The new path copies the GPU pages containing them too.")
 
@@ -387,7 +483,7 @@ def handoff():
 
 
 def coverage():
-    board(653,"1.1     /     BEFORE AND AFTER THE FIX",
+    board(653,"2.1     /     BEFORE AND AFTER THE FIX",
           "Complete delivery avoids recomputation and long pauses",
           "An 8,192-token prompt arrives while eight replies stream on GPU 3. Each bar summarizes the existing replies.")
     for x,s in [(32,"Transfer path"),(339,"Cached tokens"),(531,"Recomputed"),(733,"Peak pause per reply (ms)")]:
@@ -412,7 +508,7 @@ def coverage():
     finish("coverage")
 
 def history():
-    board(692,"1.2     /     WHERE THE KV COMES FROM",
+    board(692,"2.2     /     WHERE THE KV COMES FROM",
           "Prefill assembles the prompt. Decode gets the whole cache.",
           "The same page transfer handles new and returning sessions. A cache hit on prefill still consumes space and bandwidth on decode.")
     text(32,177,"Measured replay path",14,INK,True)
@@ -443,7 +539,7 @@ def history():
     finish("history")
 
 def paths():
-    board(633,"1.2     /     TRANSFER SETUPS",
+    board(633,"2.2     /     TRANSFER SETUPS",
           "How each method moves the full cache from GPU 0 to GPU 3",
           "Transfer test with fresh inputs. The host method stages a new copy in pinned memory. Both NVLink methods bypass host RAM.")
     for x,s in [(32,"METHOD"),(307,"CACHE PATH"),(889,"EIGHT EXISTING REPLIES")]:
@@ -471,7 +567,7 @@ def paths():
     finish("paths")
 
 def transfer():
-    board(892,"1.2     /     TRANSFER UNDER LOAD",
+    board(892,"2.2     /     TRANSFER UNDER LOAD",
           "We chose Async NVLink to keep existing replies moving",
           "Paused NVLink gave the new user the shortest first gap at all three input sizes. It also caused the longest pauses.")
     box(32,156,1136,86,PALE[D])
@@ -521,7 +617,7 @@ def transfer():
 
 
 def routing():
-    board(634,"1.3     /     ROUTING SETUPS",
+    board(634,"2.3     /     ROUTING SETUPS",
           "When is the decode GPU chosen?",
           "Example for Disaggregate 1P3D. GPU 0 always handles prefill. GPUs 1, 2 and 3 can all continue a reply.")
     for i,(name,c) in enumerate([(PIN,OLD),(DYN,D)]):
@@ -547,7 +643,7 @@ def routing():
     finish("routing")
 
 def route_results():
-    board(788,"1.3     /     DISAGGREGATE 1P3D     /     BAILIAN CODER",
+    board(788,"2.3     /     DISAGGREGATE 1P3D     /     BAILIAN CODER",
           "Where did the wait go?",
           "Matched 30-minute replays. The first panel counts requests waiting inside each engine. The second follows each handoff.")
     text(32,180,"Mean number of requests waiting per GPU",15,INK,True)
@@ -580,7 +676,7 @@ def route_results():
     finish("routing_results")
 
 def balance():
-    board(707,"1.4     /     GPU ALLOCATION     /     DYNAMIC ROUTING",
+    board(707,"2.4     /     GPU ALLOCATION     /     DYNAMIC ROUTING",
           "Two decode GPUs left little room for new handoffs",
           "30-minute Bailian replay. Each bar averages all 1,800 one-second samples for one GPU. Blue is prefill and green is decode.")
     for x,title,sub in [(32,"Assignment","GPU and role"),(282,"Busy time","Kernel active, %"),(580,"Active KV","GiB of roughly 19.4 GiB"),(893,"Waiting","Requests in the engine")]:
@@ -603,7 +699,7 @@ def balance():
     finish("balance")
 
 def backpressure():
-    board(1024,"1.4     /     DECODE BACKPRESSURE     /     BAILIAN CODER",
+    board(1024,"2.4     /     DECODE BACKPRESSURE     /     BAILIAN CODER",
           "Why two prefill GPUs took longer to return the first token",
           "Moving from 1P3D to 2P2D leaves two GPUs to finish replies. When both run low on KV space, new prompts can stall.")
     steps=[(32,D,"A waits for decode","A already has token 1.","A waits longer for token 2."),
@@ -686,7 +782,7 @@ def timeline(layouts=("1P3D", "2P2D")):
     paired=len(layouts)==2
     title="Why did the second prefill GPU increase time to first token?" if paired else "Disaggregate "+layouts[0]+" on the 30-minute replay"
     explain="2P2D" in layouts
-    board(1688+126*explain,"1.4     /     BAILIAN CODER     /     DYNAMIC ROUTING",title,
+    board(1688+126*explain,"2.4     /     BAILIAN CODER     /     DYNAMIC ROUTING",title,
           "Qwen3-8B on four A100s. Each run uses 2,866 arrivals and 20-second bins. Time zero follows ten minutes of warm-up.")
     x0=[198,714] if paired else [198]
     w=450 if paired else 970
@@ -784,12 +880,14 @@ def budgets():
     finish("uniform")
 
 if __name__ == "__main__":
+    contents()
     roles()
     slo_metrics()
     mixed_batch()
     stream_pause()
     chunking()
     isolation()
+    first_gap()
     storage()
     handoff()
     history()

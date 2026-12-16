@@ -1,0 +1,73 @@
+event,ms_since_token_1,batch_size,gpu_duration_ms,detail
+token_1,0.0,,,
+schedule,0.426531,8,14.788608,duration is forward time on GPU 3
+send_decode,1.99151,,,
+ongoing_token,2.378464,,,1
+ongoing_token,2.505064,,,2
+ongoing_token,2.532959,,,3
+ongoing_token,2.554893,,,4
+ongoing_token,2.574921,,,5
+ongoing_token,2.594471,,,6
+ongoing_token,2.612829,,,7
+ongoing_token,2.649784,,,8
+schedule,13.67569,8,12.274688,duration is forward time on GPU 3
+reserved,14.434338,,,
+ongoing_token,15.100956,,,1
+ongoing_token,15.182257,,,2
+ongoing_token,15.229464,,,3
+ongoing_token,15.270948,,,4
+ongoing_token,15.30838,,,5
+ongoing_token,15.352011,,,6
+ongoing_token,15.393257,,,7
+ongoing_token,15.435457,,,8
+submitted,17.395496,,,
+peer_copy,18.15629,,4.972544,GPU 0 to GPU 3; duration measured by CUDA events
+copy_done,23.442984,,,
+schedule,29.352188,8,12.243968,duration is forward time on GPU 3
+ongoing_token,29.996634,,,1
+ongoing_token,30.049086,,,2
+ongoing_token,30.084133,,,3
+ongoing_token,30.123711,,,4
+ongoing_token,30.179024,,,5
+ongoing_token,30.235529,,,6
+ongoing_token,30.292749,,,7
+ongoing_token,30.335188,,,8
+received,32.19533,,,
+schedule,42.605639,8,12.26752,duration is forward time on GPU 3
+ongoing_token,43.169498,,,1
+ongoing_token,43.229103,,,2
+ongoing_token,43.266535,,,3
+ongoing_token,43.30039,,,4
+ongoing_token,43.339968,,,5
+ongoing_token,43.379068,,,6
+ongoing_token,43.417454,,,7
+ongoing_token,43.455601,,,8
+schedule,55.713654,9,15.224832,duration is forward time on GPU 3
+admitted,56.481123,,,
+ongoing_token,57.567835,,,1
+ongoing_token,57.662964,,,2
+ongoing_token,57.730436,,,3
+ongoing_token,57.760954,,,4
+ongoing_token,57.799339,,,5
+ongoing_token,57.844877,,,6
+ongoing_token,57.871819,,,7
+ongoing_token,57.905197,,,8
+schedule,74.506044,9,14.695424,duration is forward time on GPU 3
+ongoing_token,75.479031,,,1
+ongoing_token,75.553656,,,2
+ongoing_token,75.594187,,,3
+ongoing_token,75.652599,,,4
+ongoing_token,75.708151,,,5
+ongoing_token,75.745821,,,6
+ongoing_token,75.791359,,,7
+ongoing_token,75.823784,,,8
+schedule,85.266113,9,14.70976,duration is forward time on GPU 3
+ongoing_token,92.902184,,,1
+ongoing_token,92.951775,,,2
+ongoing_token,92.99159,,,3
+ongoing_token,93.030453,,,4
+ongoing_token,93.0686,,,5
+ongoing_token,93.107224,,,6
+ongoing_token,93.144655,,,7
+ongoing_token,93.182087,,,8
+token_2,93.776226,,,

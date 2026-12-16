@@ -1,8 +1,12 @@
 # 3. When should we disaggregate prefill and decode?
 
-[Motivation](#motivation) · [Why disaggregate?](#why-disaggregate-prefill-and-decode) · [Uniform baseline](#why-we-use-uniform-512) · [KV cache](#how-to-transfer-the-kv-cache) · [Recomputation](#11-avoid-prompt-recomputation) · [Transfer](#12-choose-a-transfer-method) · [Routing](#13-choose-where-each-request-runs) · [GPU allocation](#14-allocate-four-gpus) · [Selected configurations](#15-configurations-for-the-main-comparison)
+![Table of contents. Motivation and demonstration of why we disaggregate, choosing a PD setup, then full workload replay and measurement.](figures/pd_setup/contents.png)
 
-## Motivation
+[1. Motivation](#part-1-motivation) · [Demonstration](#why-disaggregate-prefill-and-decode) · [The 93.8 ms first gap](#why-did-token-2-take-another-938-ms) · [2. PD setup](#part-2-find-the-optimal-config) · [3. Full workload replay](#part-3-full-workload-replay-and-measurement)
+
+<a id="motivation"></a>
+
+## Part 1. Motivation
 
 Eight users are reading replies as they stream. A ninth sends a long prompt. **Can we keep the eight replies moving without making the ninth user wait longer?** With four GPUs, where should that prompt go?
 
@@ -22,9 +26,9 @@ In **Uniform**, each GPU handles both stages. In **Disaggregate 1P3D**, one GPU 
 
 **Avg TPOT** averages all gaps within one reply, including the first gap. In the example above, the 60 ms first gap counts toward Avg TPOT. Only the three green gaps count toward P90 and P99 TPOT.
 
-## Why disaggregate prefill and decode?
+### Why disaggregate prefill and decode?
 
-### How chunked prefill shares a batch with decode
+#### How chunked prefill shares a batch with decode
 
 GPU 3 is generating eight replies when request 9 arrives with **8,192 fresh input tokens**. In Uniform, **chunked prefill** splits that prompt into smaller pieces. The scheduler puts one piece in the same batch as the eight ongoing requests.
 
@@ -32,13 +36,13 @@ GPU 3 is generating eight replies when request 9 arrives with **8,192 fresh inpu
 
 Each column shows one [measured scheduling step](figures/pd_setup/prefill_steps.csv). Requests 1–8 each advance one token per step, but they have to wait for the whole batch to finish. Request 9 gets its first token after all five chunks.
 
-### One new prompt can interrupt eight replies
+#### One new prompt can interrupt eight replies
 
 ![Nine requests on one clock. The first eight pause together for 180 ms. Request 9 starts prefill scheduling at 35.4 ms and receives token 1 at 714.6 ms.](figures/pd_setup/stream_pause.png)
 
 Read the bottom row first. Request 9 arrives at **0 ms**. Its first prefill step is scheduled at **35.4 ms**, and the client receives token 1 at **714.6 ms**. In the eight rows above, tokens initially arrive about **13 ms** apart. While request 9 is in prefill, all eight replies pause together for about **180 ms**. [Client timestamps for all nine requests](figures/pd_setup/token_arrivals.csv)
 
-### Smaller chunks shorten each interruption
+#### Smaller chunks shorten each interruption
 
 Reducing the step budget from 2,048 to 512 leaves 504 positions for the new prompt after the eight decode tokens. The batch now processes less input before the next decode tokens can arrive.
 
@@ -46,7 +50,7 @@ Reducing the step budget from 2,048 to 512 leaves 504 positions for the new prom
 
 Across three trials, the typical longest pause fell from **179.9 to 53.6 ms**. The ninth user waited **109 ms longer** for token 1 because the prompt took 17 steps instead of five.
 
-### A dedicated prefill GPU removes most of the interruption
+#### A dedicated prefill GPU removes most of the interruption
 
 Now the new prompt goes to a different GPU. GPU 3 keeps generating the eight replies while the prefill GPU reads the input and sends the full KV cache asynchronously. The new request joins decode only when the cache is ready. GPU 3 never has to process the prompt itself.
 
@@ -65,24 +69,47 @@ We ran Qwen3-8B on four A100s. Eight requests each generated 256 tokens on GPU 3
 
 For each reply we took the longest gap ending in the next two seconds, then the median across eight replies. Each chart value is the median across three trials. We calculated time to token 2 directly in each trial, so the reported median can differ from the sum of the two median waits. [All 72 trials and Uniform chunk sizes](figures/pd_setup/interference.csv)
 
-We fixed GPU placement to isolate interference. The other replicas were idle. Comparing 1P3D and 2P2D under sustained demand requires the [full replay](#14-allocate-four-gpus).
+We fixed GPU placement to isolate interference. The other replicas were idle. Comparing 1P3D and 2P2D under sustained demand requires the [full replay](#24-allocate-four-gpus).
 
 </details>
 
-### Why we use Uniform 512
+#### Why did token 2 take another 93.8 ms?
+
+The 8,192-token 1P3D bar above comes from three trials. Here is the [trial with the median first gap](figures/pd_setup/first_gap.csv). Time zero is when the client received token 1. Each green tick shows a token that one of the other eight users received while request 9 waited.
+
+![During the 93.8 ms first gap, GPU 3 schedules seven batches. The NVLink copy takes 4.97 ms. Request 9 first joins batch 5, and the client receives token 2 after batch 7 has been scheduled.](figures/pd_setup/first_gap.png)
+
+**Why did request 9 miss batches 3 and 4?** The transfer thread finished at **23.4 ms**. The decode worker checked for completed transfers during batch 3 and saw the result at **32.2 ms**. By then batch 3 was already set. The worker passes that signal back with the batch result. In this run vLLM scheduled batch 4 before processing that result, so request 9 joined **batch 5**.
+
+**Why another 37.3 ms after admission?** Batch 5 scheduling started at 55.7 ms and recorded admission at 56.5 ms. Its GPU forward pass took **15.2 ms**. The rest includes work in flight and returning the result to the client. The logs do not isolate those costs. Batches 6 and 7 were already scheduled when token 2 arrived. Request 9 only needed **one** decode step to produce it.
+
+<details>
+<summary>How we matched the copy, scheduling and client clocks</summary>
+
+We matched request 9 across the client, GPU 3 scheduler, worker and transfer logs by request key. The top two rows use client receive times. Batch numbers count scheduler calls starting after token 1. The colored intervals use host timestamps. The 4.97 ms copy and 15.2 ms forward pass use GPU events and fall inside those intervals.
+
+The connector checks transfer completion in <code>get_finished()</code>. vLLM 0.30.0 returns the result through <code>update_from_output()</code>. With asynchronous scheduling, <code>step_with_batch_queue()</code> can submit another batch before consuming that result. The trace records the worker check and admission. The order of the scheduler updates between them follows from that code path. The number of intervening batches depends on timing.
+
+</details>
+
+#### Why we use Uniform 512
 
 We chose **Uniform with chunked prefill and a 512-token step budget** because it better protects ongoing replies. We keep Uniform 2,048 as the faster-starting alternative and the equal-budget control.
 
 <details>
 <summary>Does the smaller budget also help on the 30-minute Bailian Coder replay?</summary>
 
-With [Dynamic Routing](#13-choose-where-each-request-runs), **P99 TPOT fell from 127.0 to 72.4 ms**. P90 TPOT rose slightly from 26.5 to 27.3 ms, and median TTFT rose by 44 ms. Both settings delivered about 1,277 output tokens per second.
+With [Dynamic Routing](#23-choose-where-each-request-runs), **P99 TPOT fell from 127.0 to 72.4 ms**. P90 TPOT rose slightly from 26.5 to 27.3 ms, and median TTFT rose by 44 ms. Both settings delivered about 1,277 output tokens per second.
 
 ![Uniform 2,048 and 512 under Dynamic Routing, showing both startup cost and later pauses](figures/pd_setup/uniform.png)
 
 </details>
 
-## Part 1. Find the optimal config
+<a id="part-1-find-the-optimal-config"></a>
+
+## Part 2. Find the optimal config
+
+[Recomputation](#21-avoid-prompt-recomputation) · [Transfer](#22-choose-a-transfer-method) · [Routing](#23-choose-where-each-request-runs) · [GPU allocation](#24-allocate-four-gpus) · [Selected configurations](#25-configurations-for-the-main-comparison)
 
 Can Disaggregate keep that advantage under sustained load? We need to move the full prompt cache without interrupting decode, decide where to send each request and choose how many GPUs to give each stage.
 
@@ -98,7 +125,9 @@ Can Disaggregate keep that advantage under sustained load? We need to move the f
 
 A handoff has three decisions. **What must reach decode?** Every prompt position, including a partial last page. **How should it get there?** We compare host memory and direct GPU copies. **Which GPU should receive it?** We compare two routing policies.
 
-#### 1.1 Avoid prompt recomputation
+<a id="11-avoid-prompt-recomputation"></a>
+
+#### 2.1 Avoid prompt recomputation
 
 **How vLLM stores KV in this experiment.** Each GPU runs its own vLLM engine. The engine stores keys and values for all 36 model layers in GPU memory. A physical page covers 16 token positions. A request keeps an ordered list of page IDs, so the pages need not be adjacent. vLLM can reuse matching prefix blocks that are already on the same GPU.
 
@@ -127,7 +156,9 @@ In the [original 14 trials and two 14-trial reruns](figures/pd_setup/coverage.cs
 
 Both reruns delivered the full cache every time. In each subsequent full split replay, all **2,848 measured handoffs** passed the cache-length and admission-order checks with zero prompt recomputation. The 18 remaining requests ended at token 1.
 
-#### 1.2 Choose a transfer method
+<a id="12-choose-a-transfer-method"></a>
+
+#### 2.2 Choose a transfer method
 
 **Where does earlier KV come from?** Consider a second turn in a conversation. The prompt contains an earlier prefix and new input. The prefix may already be on the selected prefill GPU, available in host RAM, or absent from both. In the final replay, **decode always receives the complete prompt cache from the prefill GPU**, regardless of how prefill assembled it.
 
@@ -188,9 +219,11 @@ At **8,192 input tokens**, asynchronous NVLink reduced the first gap from **325.
 
 **Why use one paged copy kernel?** At the same input length, replacing batched memory copies with one kernel across all 36 layers reduced median asynchronous copy time from 23.56 to 4.99 ms. The two [45-trial series](figures/pd_setup/transfer.csv) used different launches, so page fragmentation could also differ. Each series passed nine output checks against a fresh Uniform run.
 
-#### 1.3 Choose where each request runs
+<a id="13-choose-where-each-request-runs"></a>
 
-**Replay for the rest of Part 1.** We kept one in four root sessions from [Qwen Bailian Coder](../pd_jit/traces/bailian_coder_q4_30min.jsonl). Each run warmed up for ten minutes with 859 requests, then replayed the same 2,866 arrivals from minutes 52–82. We reconstructed shared input blocks, preserved parent dependencies and forced reply lengths. A child could send later than scheduled. We followed measured requests through completion, including those finishing after minute 30.
+#### 2.3 Choose where each request runs
+
+**Replay for the rest of Part 2.** We kept one in four root sessions from [Qwen Bailian Coder](../pd_jit/traces/bailian_coder_q4_30min.jsonl). Each run warmed up for ten minutes with 859 requests, then replayed the same 2,866 arrivals from minutes 52–82. We reconstructed shared input blocks, preserved parent dependencies and forced reply lengths. A child could send later than scheduled. We followed measured requests through completion, including those finishing after minute 30.
 
 Both policies ran in the benchmark client. Each vLLM server scheduled the requests it received. This comparison covers two client policies only. Native vLLM data-parallel routing is outside these measurements.
 
@@ -231,7 +264,9 @@ The table follows all measured arrivals. Each pair shows **Session Pin Routing �
 
 **What changed together.** The pinned policy reserved space for the declared output cap, which revealed the final length in this replay. The dynamic policy changed both placement and reservations. We also extended the maximum host cache read lease from 300 to 5,400 seconds for Uniform and 1P3D. Both accepted 2P2D runs already used 5,400 seconds. There was one full replay per configuration. These [eight runs](figures/pd_setup/replays.csv) measure the combined change and cannot isolate the contribution of each adjustment.
 
-### 1.4 Allocate four GPUs
+<a id="14-allocate-four-gpus"></a>
+
+### 2.4 Allocate four GPUs
 
 **Why did a second prefill GPU make the first token slower?** On four GPUs, moving from 1P3D to 2P2D took one GPU away from decode. The two remaining decode GPUs could not accept completed prompts fast enough. Prefill had to hold those prompts’ KV, leaving little room to start new requests. Median TTFT rose from **249 ms to 44.14 s**.
 
@@ -286,7 +321,9 @@ GPU busy time measures the fraction of time with a kernel active. Active KV is t
 
 </details>
 
-### 1.5 Configurations for the main comparison
+<a id="15-configurations-for-the-main-comparison"></a>
+
+### 2.5 Configurations for the main comparison
 
 | Setting carried forward | Uniform 512 | Disaggregate 1P3D |
 |---|---|---|
@@ -296,7 +333,21 @@ GPU busy time measures the fraction of time with a kernel active. Active KV is t
 | Prompt cache | Stays on the selected GPU | Full asynchronous NVLink transfer |
 | Work on the first decode step | Continue locally | Process token 1, recompute zero prompt tokens |
 
-The next comparison asks what a dedicated prefill GPU buys **after Uniform has already reduced its interruptions**, and what the incoming user pays to move the cache.
+## Part 3. Full workload replay and measurement
+
+**Does a dedicated prefill GPU still help after Uniform has reduced its interruptions?** On the [30-minute Bailian Coder replay](figures/pd_setup/replays.csv), both configurations used Dynamic Routing for the same 2,866 arrivals.
+
+| Client measurement | Uniform 512 | Disaggregate 1P3D |
+|---|---:|---:|
+| Median TTFT | 321.6 ms | 248.6 ms |
+| Median first gap | 15.7 ms | 137.8 ms |
+| Median time to second token | 339.1 ms | 395.4 ms |
+| P90 TPOT | 27.3 ms | 29.8 ms |
+| P99 TPOT | 72.4 ms | 46.4 ms |
+| Avg TPOT per reply | 22.41 ms | 24.75 ms |
+| Output tokens per second | 1,277 | 1,274 |
+
+**1P3D reduced P99 TPOT by 36%**, while P90 and Avg TPOT rose. The first token arrived sooner, but the larger first gap pushed the median time to token 2 up by 56 ms. Each configuration ran once at this offered load.
 
 ---
 
