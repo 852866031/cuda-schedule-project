@@ -71,8 +71,8 @@ def roles():
           "Prefill reads the input and returns token 1. Decode produces token 2 and the rest of the reply.")
     for j,(label,detail,roles) in enumerate([
         ("Uniform","Pick one of four GPUs","UUUU"),
-        ("Disaggrate 1P3D","One reader, three generators","PDDD"),
-        ("Disaggrate 2P2D","Two readers, two generators","PPDD")]):
+        ("Disaggregate 1P3D","One reader, three generators","PDDD"),
+        ("Disaggregate 2P2D","Two readers, two generators","PPDD")]):
         y=170+113*j
         text(32,y+24,label,15,INK,True)
         text(32,y+58,detail,11,SUB)
@@ -85,7 +85,7 @@ def roles():
     line(32,501,1168,501)
     text(32,529,"Uniform",12,U,True)
     text(220,529,"One GPU keeps the prompt cache and finishes the same reply.",12)
-    text(32,567,"Disaggrate",12,D,True)
+    text(32,567,"Disaggregate",12,D,True)
     text(220,567,"One prefill GPU sends the prompt cache to one decode GPU for each continuing reply.",12)
     finish("roles")
 
@@ -192,7 +192,7 @@ def transfer():
 def routing():
     board(634,"1.3     /     ROUTING SETUPS",
           "When is the decode GPU chosen?",
-          "Example for Disaggrate 1P3D. GPU 0 always handles prefill. GPUs 1, 2 and 3 can all continue a reply.")
+          "Example for Disaggregate 1P3D. GPU 0 always handles prefill. GPUs 1, 2 and 3 can all continue a reply.")
     for i,(name,c) in enumerate([(PIN,OLD),(DYN,D)]):
         y=177+i*185
         text(32,y,name,15,c,True)
@@ -216,7 +216,7 @@ def routing():
     finish("routing")
 
 def route_results():
-    board(788,"1.3     /     DISAGGRATE 1P3D     /     BAILIAN CODER",
+    board(788,"1.3     /     DISAGGREGATE 1P3D     /     BAILIAN CODER",
           "Where did the wait go?",
           "Matched 30-minute replays. The first panel counts requests waiting inside each engine. The second follows each handoff.")
     text(32,180,"Mean number of requests waiting per GPU",15,INK,True)
@@ -257,7 +257,7 @@ def balance():
         text(x,200,sub,11,SUB)
     for a,layout in enumerate(["1P3D","2P2D"]):
         y=245+a*214
-        text(32,y,"Disaggrate "+layout,13,INK,True)
+        text(32,y,"Disaggregate "+layout,13,INK,True)
         for i,r in enumerate(rows("devices",layout=layout,routing=DYN)):
             yy=y+39+i*39
             c=P if r['role']=='P' else D
@@ -276,7 +276,7 @@ def timeline(layout):
     sec=vals(data,"start_s")/60+1/6
     dev=rows("devices",layout=layout,routing=DYN)
     board(1530,"1.4     /     BAILIAN CODER     /     DYNAMIC ROUTING",
-          "Disaggrate "+layout+"     /     "+("One prefill GPU, three decode GPUs" if layout=="1P3D" else "Two prefill GPUs, two decode GPUs"),
+          "Disaggregate "+layout+"     /     "+("One prefill GPU, three decode GPUs" if layout=="1P3D" else "Two prefill GPUs, two decode GPUs"),
           "20-second bins over the same 2,866 scheduled requests. Each GPU has its own cache row. Time zero follows warm-up.")
     def panel(y,key,label,unit,c,top,marks,marknames=None,bars=False,log=False,h=66):
         a=fig.add_axes([.223,1-(y+h)/height,.737,h/height])

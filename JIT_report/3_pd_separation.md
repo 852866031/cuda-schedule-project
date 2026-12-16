@@ -1,4 +1,4 @@
-# 3. When does separating prefill and decode help?
+# 3. When should we disaggregate prefill and decode?
 
 [Motivation](#motivation) · [Cache delivery](#11-deliver-the-whole-prompt-cache) · [Transfer](#12-choose-a-transfer-method) · [Routing](#13-choose-where-each-request-runs) · [GPU allocation](#14-allocate-four-gpus) · [Selected configurations](#15-choose-the-two-configurations-for-comparison)
 
@@ -8,13 +8,13 @@ Eight users are reading replies as they stream. A ninth sends a long prompt. **C
 
 A model reads the prompt during **prefill** and returns the first token. It saves the attention keys and values for the input in a **KV cache**. During **decode**, the model uses that cache to generate the rest of the reply, one step at a time.
 
-![GPU assignments for Uniform, Disaggrate 1P3D and Disaggrate 2P2D](figures/pd_setup/roles.png)
+![GPU assignments for Uniform, Disaggregate 1P3D and Disaggregate 2P2D](figures/pd_setup/roles.png)
 
 **Uniform** can use any GPU for either task. A long prompt can share a step with ongoing replies and delay their next tokens. Splitting prompt work into smaller chunks may shorten each interruption but take more steps to return the first token.
 
-**Prefill–decode separation** gives prompt work its own GPUs. For a reply longer than one token, the new request has to find space on a decode GPU and move its cache there. That delay can appear **between the first two tokens**, even when the first token arrives quickly. A fixed split also leaves fewer GPUs available when one stage gets busy.
+In the **Disaggregate** setup, dedicated GPUs handle prefill. For a reply longer than one token, the new request has to find space on a decode GPU and move its cache there. That delay can appear **between the first two tokens**, even when the first token arrives quickly. A fixed split also leaves fewer GPUs available when one stage gets busy.
 
-We want to know when separation improves streaming, what the incoming user pays, and where delays leave room for better scheduling or memory management. We track three waits separately.
+We want to know when disaggregating prefill and decode improves streaming, what the incoming user pays, and where delays leave room for better scheduling or memory management. We track three waits separately.
 
 | User question | Measurement |
 |---|---|
@@ -42,7 +42,7 @@ Two things went wrong. The original host cache stored complete chunks, leaving o
 
 ![How a 4,138-token prompt fits into host chunks and physical GPU pages](figures/pd_setup/handoff.png)
 
-**Why it matters to the other users.** We kept eight replies running on GPU 3 and sent a fresh 8,192-token prompt to a separate prefill GPU. In seven trials, GPU 3 had to recompute 2,048 prompt tokens. In the other seven it only processed the token returned by prefill.
+**Why it matters to the other users.** We kept eight replies running on GPU 3 and sent a fresh 8,192-token prompt to a dedicated prefill GPU. In seven trials, GPU 3 had to recompute 2,048 prompt tokens. In the other seven it only processed the token returned by prefill.
 
 ![With 2,048 missing positions the typical peak pause was 152 ms, against 20 ms with full coverage](figures/pd_setup/coverage.png)
 
@@ -104,8 +104,8 @@ The table follows all measured arrivals. Each pair shows **Session Pin Routing �
 |---|---:|---:|---:|
 | Uniform 2,048 | 675 → 387 ms | 19.7 → 16.9 ms | 20.28 → 18.94 s |
 | Uniform 512 | 917 → 486 ms | 22.1 → 15.6 ms | 20.98 → 18.85 s |
-| Disaggrate 1P3D | 6.51 → 0.42 s | 4.72 → 0.17 s | 30.19 → 19.77 s |
-| Disaggrate 2P2D | 117.80 → 92.79 s | 38.31 → 24.16 s | 181.87 → 145.03 s |
+| Disaggregate 1P3D | 6.51 → 0.42 s | 4.72 → 0.17 s | 30.19 → 19.77 s |
+| Disaggregate 2P2D | 117.80 → 92.79 s | 38.31 → 24.16 s | 181.87 → 145.03 s |
 
 **We chose Dynamic Routing for both architectures.** Average completion improved in all four layouts. Some requests still lost ground. For 2P2D the median time to first token rose from 37.8 to 44.1 seconds.
 
@@ -119,13 +119,13 @@ Adding a second prefill GPU leaves only two GPUs to finish the replies. Does the
 
 The surprising result is on the two **prefill** GPUs in 2P2D. They were busy only 16–18% of the time, yet each held about 17.7 GiB of active KV in a pool of roughly 19.4 GiB. To see why, follow the shared queue and the cache that prefill must retain.
 
-#### Disaggrate 1P3D
+#### Disaggregate 1P3D
 
 ![1P3D workload, per-GPU active KV, waiting requests, source holds and time to first token](figures/pd_setup/timeline_1p3d.png)
 
 At 1P3D, the shared queue was nonempty at 46 of 1,800 one-second samples. It peaked at six requests. GPU 0 averaged 0.94 GiB of active KV. The three decode GPUs absorbed most of the growth in cache demand during the replay.
 
-#### Disaggrate 2P2D
+#### Disaggregate 2P2D
 
 ![2P2D on the same axes with a sustained decode queue, retained prefill cache and rising first-token delay](figures/pd_setup/timeline_2p2d.png)
 
@@ -159,7 +159,7 @@ Uniform has a way to reduce interference without moving the cache. A smaller sch
 
 We chose **Uniform 512** as the stronger of the two tested Uniform settings for protecting an ongoing stream. **Uniform 2,048** remains the faster-starting alternative and the equal-budget control. The choice depends on which delay matters most.
 
-| Setting carried forward | Uniform 512 | Disaggrate 1P3D |
+| Setting carried forward | Uniform 512 | Disaggregate 1P3D |
 |---|---|---|
 | GPU roles | Four mixed replicas | One prefill, three decode |
 | Scheduling budget | 512 tokens per step | 2,048 tokens per step |
@@ -167,7 +167,7 @@ We chose **Uniform 512** as the stronger of the two tested Uniform settings for 
 | Prompt cache | Stays on the selected GPU | Full asynchronous NVLink transfer |
 | Work on the first decode step | Continue locally | Process token 1, recompute zero prompt tokens |
 
-The next comparison asks what a separate prefill GPU buys **after Uniform has already reduced its interruptions**, and what the incoming user pays to move the cache.
+The next comparison asks what a dedicated prefill GPU buys **after Uniform has already reduced its interruptions**, and what the incoming user pays to move the cache.
 
 ---
 
