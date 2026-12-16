@@ -89,54 +89,121 @@ def roles():
     text(220,567,"One prefill GPU sends the prompt cache to one decode GPU for each continuing reply.",12)
     finish("roles")
 
-def coverage():
-    board(615,"1.1     /     CACHE COVERAGE",
-          "Incomplete transfers bring prompt work back to decode",
-          "An 8,192-token prompt arrives while eight replies stream on GPU 3. Each small block represents 256 input positions.")
-    for j,(name,sub,hit) in enumerate([("Partial handoff","6,144 cached",24),("Full handoff","8,192 cached",32)]):
-        y=184+89*j
-        text(32,y,name,13,INK,True)
-        text(32,y+26,sub,11,SUB)
-        for i in range(32):
-            box(246+19*i,y-1,16,27,D if i<hit else OLD,2)
-        text(884,y,"2,048 recomputed tokens" if j==0 else "0 recomputed tokens",13,OLD if not j else D,True)
-        text(884,y+27,"+ token 1 on decode",11,SUB)
-    line(32,340,1168,340)
-    text(32,378,"Typical longest pause in an existing reply",15,INK,True)
-    text(1168,378,"Median across trials   ·   lower is better",11,SUB,False,"right")
-    trials=rows("coverage",transfer="Original")
-    for j,(count,color) in enumerate([(6144,OLD),(8192,D)]):
-        g=[r for r in trials if float(r["cached_positions"])==count]
-        ms=np.median(vals(g,"peak_pause_ms"))
-        y=436+j*61
-        text(32,y,["Partial","Full"][j],13,color,True)
-        text(132,y,f"{len(g)} trials",11,SUB)
-        box(246,y-13,ms*4.72,26,color,3)
-        text(262+ms*4.72,y,f"{ms:.1f} ms",13,color,True)
-    line(32,546,1168,546)
-    text(32,577,"Original transfer path, grouped by observed coverage. The two groups include different submission delays.",11,SUB)
-    finish("coverage")
+def storage():
+    board(624,"1.1     /     ORIGINAL STORAGE PATH",
+          "How vLLM and LMCache store the same prompt",
+          "Example with 4,138 input tokens and no earlier cache hit. The GPU page size and host chunk size are different.")
+    for i,(title,sub,c) in enumerate([("Prefill GPU","vLLM pages",P),("Host RAM","LMCache MP chunks",HOST),
+                                      ("Decode GPU","Original lookup",D)]):
+        y=189+137*i
+        text(32,y,title,14,c,True)
+        text(32,y+30,sub,12,SUB)
+        line(32,y+87,1168,y+87)
+    # Show a 256-position group of GPU pages and magnify the last three pages.
+    text(285,172,"One group of 16 GPU pages",11,P,True)
+    for i in range(16):box(285+18*i,196,15,24,P,2)
+    text(285,242,"16 positions per page",11,SUB)
+    text(602,205,"× 16",16,INK,True)
+    text(699,205,"+",18,INK,True)
+    text(780,172,"Tail on the GPU",11,OLD,True)
+    for i in range(3):
+        box(780+i*120,193,110,30,PALE[OLD],3)
+        box(780+i*120,193,(110 if i<2 else 110*10/16),30,OLD,3)
+        text(780+i*120+55,245,["16 valid","16 valid","10 of 16 valid"][i],10,SUB,False,"center")
+    for i in range(16):
+        box(285+24*i,310,20,28,HOST,2)
+        box(285+24*i,447,20,28,D,2)
+    text(285,365,"16 complete chunks × 256 = 4,096 tokens",11,INK,True)
+    text(780,324,"42 tokens do not fill a chunk",12,OLD,True)
+    text(780,358,"No host entry for the tail",11,SUB)
+    text(285,502,"Up to 4,096 tokens available from this store",11,INK,True)
+    text(780,461,"Recompute at least 42 tokens",12,OLD,True)
+    text(780,495,"A pending write can leave a larger gap",11,SUB)
+    text(32,587,"This example assumes the original connector, no local decode hit and a fresh prompt. The tail is enlarged for clarity.",11,SUB)
+    finish("storage")
 
 def handoff():
-    board(515,"1.1     /     PAGE OWNERSHIP",
-          "What does decode need before it can start?",
-          "A 4,138-token example. The original host cache stores groups of 256. The direct copy uses 16-token GPU pages.")
-    for y,name,c in [(177,"Original path",OLD),(337,"Full transfer",D)]:
-        text(32,y,name,14,c,True)
-        settings=([("Store whole chunks","16 × 256 positions"),("Look up on decode","At most 4,096 from this store"),("Compute the rest","At least 42 prompt tokens")]
-                  if c==OLD else [("Hold source pages","258 full pages + 10 positions"),("Copy and confirm","259 pages, 4,138 valid tokens"),("Allow decode","Process token 1 only")])
-        for j,(a,b) in enumerate(settings):
-            x=32+397*j
-            node(x,y+26,340,85,a,b,c)
-            if j<2:flow(x+350,x+386,y+69)
-    line(32,311,1168,311)
-    text(32,484,"Illustration for a fresh prompt. The original lookup can return fewer positions if a write is still in progress.",11,SUB)
+    board(586,"1.1     /     FULL CACHE DELIVERY",
+          "The new request waits for the last page",
+          "Example with 4,138 input tokens. The source stays valid while the destination allocates space and copies the cache.")
+    for x,label,c in [(32,"PREFILL GPU",P),(455,"TRANSFER WORKER",HOST),(879,"DECODE GPU",D)]:
+        text(x,176,label,11,c,True)
+    node(32,206,288,97,"Hold 259 source pages","Keep the final 10 valid positions",P)
+    node(455,206,288,97,"Match the two page lists","Check prompt identity and length",HOST)
+    node(879,206,288,97,"Reserve 259 pages","Keep the request off compute",D)
+    flow(329,445,253,P)
+    flow(870,753,253,D)
+    ax.annotate("",xy=(599,355),xytext=(599,309),arrowprops=dict(arrowstyle="-|>",lw=1.55,color=HOST,mutation_scale=14))
+    node(455,362,288,97,"Copy all 36 layers","Confirm completion on decode",HOST)
+    node(32,362,288,97,"Release source references","After acknowledgment",P)
+    node(879,362,288,97,"Admit the new request","Process token 1 to emit token 2",D)
+    flow(445,329,410,P)
+    flow(753,870,410,D)
+    line(32,495,1168,495)
+    text(32,537,"Other replies",13,D,True)
+    text(222,537,"Decode keeps generating during the asynchronous copy. Only the incoming request waits.",12,INK)
     finish("handoff")
+
+def coverage():
+    board(653,"1.1     /     BEFORE AND AFTER THE FIX",
+          "Complete delivery avoids recomputation and long pauses",
+          "An 8,192-token prompt arrives while eight replies stream on GPU 3. Each bar summarizes the existing replies.")
+    for x,s in [(32,"Transfer path"),(339,"Cached tokens"),(531,"Recomputed"),(733,"Peak pause per reply (ms)")]:
+        text(x,178,s,12,INK,True)
+    trials=rows("coverage")
+    for i,(run,hit,color,desc) in enumerate([
+        ("Original",6144,OLD,"Original, partial hit"),("Original",8192,HOST,"Original, full hit"),
+        ("Full transfer, first run",8192,D,"Full transfer"),("Full transfer, repeat",8192,D,"Full transfer, repeat")]):
+        a=[r for r in trials if r["transfer"]==run and int(r["cached_positions"])==hit]
+        v=np.median(vals(a,"peak_pause_ms"))
+        y=236+i*77
+        text(32,y,desc,13,color,True)
+        text(32,y+25,f"{len(a)} trials",10.5,SUB)
+        text(405,y+9,f"{hit:,}",13,INK,True,"center")
+        text(595,y+9,f"{8192-hit:,} tokens",12,color,True,"center")
+        box(733,y-2,v*2.12,22,color,2)
+        text(749+v*2.12,y+9,f"{v:.1f} ms",12,color,True)
+        if i==1:line(32,y+46,1168,y+46)
+    line(32,536,1168,536)
+    text(32,572,"Each trial takes the longest gap per reply in the next two seconds, then the median across eight replies. Bars show trial medians.",10.9,SUB)
+    text(32,611,"The original trials are grouped by the cache coverage observed. All 28 trials after the fix received the complete prompt.",11,SUB)
+    finish("coverage")
+
+def history():
+    board(692,"1.2     /     WHERE THE KV COMES FROM",
+          "Prefill assembles the prompt. Decode gets the whole cache.",
+          "The same page transfer handles new and returning sessions. A cache hit on prefill still consumes space and bandwidth on decode.")
+    text(32,177,"Measured replay path",14,INK,True)
+    node(32,212,314,91,"Earlier prefix","Use local GPU pages if available",P)
+    node(32,324,314,91,"Host cache hit","Restore missing chunks to prefill",HOST)
+    node(32,436,314,91,"New or uncached input","Compute KV on prefill",U)
+    box(458,235,282,266,PALE[P])
+    text(599,272,"Prefill GPU",15,P,True,"center")
+    for i,(label,c) in enumerate([("Reused prefix KV",P),("Newly computed KV",U)]):
+        box(479,305+64*i,240,53,c,5)
+        text(599,331+64*i,label,12,"white",True,"center")
+    text(599,461,"Hold all source pages",11,INK,False,"center")
+    for y,yy,c in [(258,323,P),(369,344,HOST),(482,395,U)]:
+        ax.annotate("",xy=(450,yy),xytext=(353,y),arrowprops=dict(arrowstyle="-|>",color=c,mutation_scale=14,lw=1.6))
+    flow(749,880,363,D)
+    text(815,326,"NVLink",11,D,True,"center")
+    text(815,394,"Full prompt",10.5,SUB,False,"center")
+    box(888,235,279,266,PALE[D])
+    text(1027,272,"Decode GPU",15,D,True,"center")
+    for i,(label,c) in enumerate([("Reused prefix KV",P),("Newly computed KV",U)]):
+        box(907,305+64*i,240,53,c,5)
+        text(1027,331+64*i,label,12,"white",True,"center")
+    text(1027,461,"Private to this request",11,INK,False,"center")
+    line(32,561,1168,561)
+    text(32,598,"Alternative path",12,OLD,True)
+    text(232,598,"Earlier KV from host RAM directly to decode, with only new KV copied from prefill.",12,INK)
+    text(232,642,"Only the isolated host read was timed. The combined path was never used in the replay.",11,SUB)
+    finish("history")
 
 def paths():
     board(633,"1.2     /     TRANSFER SETUPS",
-          "Three ways to deliver the same prompt cache",
-          "One new request moves from GPU 0 to GPU 3. Eight other replies are already running on GPU 3.")
+          "How each method moves the full cache from GPU 0 to GPU 3",
+          "Transfer test with fresh inputs. The host method stages a new copy in pinned memory. Both NVLink methods bypass host RAM.")
     for x,s in [(32,"METHOD"),(307,"CACHE PATH"),(889,"EIGHT EXISTING REPLIES")]:
         text(x,174,s,10,SUB,True)
     for i,(name,detail,c) in enumerate([("Host staging","Two copies",HOST),("Async NVLink","Direct GPU read",D),
@@ -164,14 +231,16 @@ def paths():
 def transfer():
     board(775,"1.2     /     TRANSFER UNDER LOAD",
           "Pausing decode helps the new reply at a cost to ongoing replies",
-          "Medians of five trials per cell. Each column has its own scale in milliseconds. Shorter bars are better.")
+          "GPU 0 reads one fresh prompt. GPU 3 continues eight replies. Five trials per cell, median shown. Shorter is better.")
     xcols=[328,615,902]
-    for x,label,sub in zip(xcols,["Device copy","New reply","Existing replies"],
-                           ["GPU work to move KV","Token 1 to token 2","Typical longest pause"]):
+    for x,label,sub in zip(xcols,["KV copy (ms)","First gap (ms)","Peak pause (ms)"],
+                           ["Time on the copy stream","New reply, token 1 to 2","Eight ongoing replies"]):
         text(x,178,label,14,INK,True)
         text(x,205,sub,11,SUB)
-    text(32,178,"Input size",14,INK,True)
+    text(32,178,"Input",14,INK,True)
+    text(121,178,"Method",14,INK,True)
     text(32,205,"Tokens",11,SUB)
+    text(121,205,"Full KV transfer",11,SUB)
     for j,n in enumerate([4138,8192,16384]):
         y=257+151*j
         text(32,y+42,f"{n:,}",14,INK,True)
@@ -185,7 +254,7 @@ def transfer():
                 text(x+256,yy,f"{v:.2f}" if k=="copy_ms" else f"{v:.1f}",12,c,True,"right")
         line(32,y+117,1168,y+117)
     text(32,708,"Each trial uses the median of eight streams’ longest gaps, measured from 200 ms before token 1 to 1 s after it.",11,SUB)
-    text(32,742,"Device copy is part of the new reply’s gap. Host staging includes both transfers. NVLink uses a single paged kernel.",11,SUB)
+    text(32,742,"Each column has its own scale. The first gap includes copy time. The host copy includes both legs. NVLink uses one paged kernel.",11,SUB)
     finish("transfer")
 
 
@@ -271,54 +340,75 @@ def balance():
     text(32,678,"A prompt can stay on prefill while it waits for a decode destination. The separate shared queue is shown in the timelines.",11,SUB)
     finish("balance")
 
-def timeline(layout):
-    data=rows("timeline",layout=layout)
-    sec=vals(data,"start_s")/60+1/6
-    dev=rows("devices",layout=layout,routing=DYN)
-    board(1530,"1.4     /     BAILIAN CODER     /     DYNAMIC ROUTING",
-          "Disaggregate "+layout+"     /     "+("One prefill GPU, three decode GPUs" if layout=="1P3D" else "Two prefill GPUs, two decode GPUs"),
-          "20-second bins over the same 2,866 scheduled requests. Each GPU has its own cache row. Time zero follows warm-up.")
-    def panel(y,key,label,unit,c,top,marks,marknames=None,bars=False,log=False,h=66):
-        a=fig.add_axes([.223,1-(y+h)/height,.737,h/height])
-        v=vals(data,key)
-        if key=="ttft_median_ms":v/=1000
-        if log:a.set_yscale("log")
-        a.set(xlim=(0,30),ylim=(0 if not log else .05,top))
-        a.set_axisbelow(True)
-        for s in a.spines.values():s.set_visible(False)
-        text(32,y+h/2-11,label,11.7,c,True)
-        text(32,y+h/2+12,unit,10.2,SUB)
-        a.tick_params(length=0,labelsize=10,pad=5)
-        a.set_xticks(range(0,31,5))
-        a.set_yticks(marks,marknames or [str(m) for m in marks])
-        a.grid(color="#d8e3eb",lw=.7)
-        a.tick_params(labelbottom=log)
-        if bars:a.bar(sec,v,width=.31,color=c,linewidth=0)
-        else:
-            a.plot(sec,v,c=c,lw=1.7)
-            if not log:a.fill_between(sec,0,v,color=c,alpha=.11)
-        if log:
-            a.minorticks_off()
-            a.set_xlabel("Minutes into the measured replay",fontsize=11,labelpad=9)
-    text(32,169,"Scheduled workload",14,INK,True)
-    panel(195,"arrivals_s","Requests","arrivals / s",HOST,2.5,[0,2],bars=True)
-    panel(279,"input_tokens_s","Input demand","tokens / s",P,16000,[0,15000],["0","15k"],True)
-    panel(363,"requested_output_tokens_s","Output demand","tokens / s",D,3000,[0,2500],["0","2.5k"],True)
-    text(32,473,"Active KV cache on each GPU",14,INK,True)
-    text(1150,473,"Each pool holds 19.3–19.4 GiB",11,SUB,False,"right")
-    for i,r in enumerate(dev):
-        p=r['role']=='P'
-        panel(505+i*86,f"gpu{i}_kv_gib",f"GPU {i}   /   "+("Prefill" if p else "Decode"),"GiB",P if p else D,20,[0,10,20])
-    text(32,877,"Where work accumulates",14,INK,True)
-    text(1150,877,"These counts can overlap. Read each row separately.",11,SUB,False,"right")
-    for i,(key,title,scale,c) in enumerate([("waiting_for_decode","Awaiting decode",50,OLD),
-                 ("held_by_prefill","Held on prefill",50,P),("prefill_engine_queue","Prefill queue",360,HOST)]):
-        panel(906+89*i,key,title,"requests",c,scale,[0,scale])
-    text(32,1200,"Client wait by scheduled arrival",14,INK,True)
-    panel(1230,"ttft_median_ms","Median first token","seconds, log scale",U,620,[.1,1,10,100,500],log=True,h=132)
-    text(32,1457,"Demand uses requested lengths. The decode queue counts requests still waiting for a destination, outside vLLM.",11,SUB)
-    text(32,1490,"Held requests still have KV on prefill. First-token delay starts at actual send and includes replies that finished after minute 30.",11,SUB)
-    finish("timeline_"+layout.lower())
+def timeline(layouts=("1P3D", "2P2D")):
+    paired=len(layouts)==2
+    title="One or two prefill GPUs on the same 30-minute replay" if paired else "Disaggregate "+layouts[0]+" on the 30-minute replay"
+    board(1688,"1.4     /     BAILIAN CODER     /     DYNAMIC ROUTING",title,
+          "Qwen3-8B on four A100s. Each run uses 2,866 arrivals and 20-second bins. Time zero follows ten minutes of warm-up.")
+    x0=[198,714] if paired else [198]
+    w=450 if paired else 970
+    data=[rows('timeline',layout=layout) for layout in layouts]
+    def panel(y,key,label,unit,c,limits,ticks,labels=None,bar=False,log=False,h=70):
+        text(32,y+h/2-12,label,11.7,c,True)
+        text(32,y+h/2+12,unit,10.5,SUB)
+        for j,(layout,points) in enumerate(zip(layouts,data)):
+            a=fig.add_axes([x0[j]/1200,1-(y+h)/height,w/1200,h/height])
+            mid=vals(points,"start_s")/60+1/6
+            v=vals(points,key)
+            if log:
+                a.set_yscale("log")
+                a.minorticks_off()
+            a.set(xlim=(0,30),ylim=limits)
+            a.set_axisbelow(True)
+            for sp in a.spines.values():sp.set_visible(False)
+            a.set_xticks(range(0,31,5))
+            a.set_yticks(ticks,labels or [str(t) for t in ticks])
+            a.tick_params(length=0,labelsize=10,pad=5,labelbottom=(bar or key=="tpot_mean_ms"))
+            a.grid(color="#d8e3eb",lw=.68)
+            if bar:
+                reused=vals(points,"arrivals_with_reuse_s")
+                a.bar(mid,reused,width=.30,color="#257de0")
+                a.bar(mid,v-reused,bottom=reused,width=.30,color="#b9d6f5")
+            else:
+                color=c
+                if key.endswith("kv_gib"):
+                    i=int(key[3])
+                    color=P if i<int(layout[0]) else D
+                a.plot(mid,v,c=color,lw=1.65)
+                if not log:a.fill_between(mid,0,v,color=color,alpha=.12)
+            if key=="tpot_mean_ms":a.set_xlabel("Minutes into replay",fontsize=11,labelpad=7)
+    for x,l,points in zip(x0,layouts,data):
+        n=round(sum(vals(points,'arrivals_with_reuse_s'))*20)
+        text(x,175,"Disaggregate "+l,15,INK,True)
+        text(x+w,175,f"{n:,} with earlier KV",11,SUB,False,"right")
+    box(198,208,21,12,"#257de0",1)
+    text(228,214,"Prefill reused ≥256 previously seen prefix tokens",11,SUB)
+    box(728,208,21,12,"#b9d6f5",1)
+    text(758,214,"Other arrivals",11,SUB)
+    panel(245,"arrivals_s","Workload","requests / s",INK,(0,2.6),[0,1,2],bar=True,h=114)
+    text(32,421,"Active KV cache",14,INK,True)
+    text(220,421,"GPU memory in use, per device",11,SUB)
+    for x,l in zip(x0,layouts):
+        for i in range(4):
+            role="P" if i<int(l[0]) else "D"
+            c=P if role=="P" else D
+            box(x+i*w/4,449,w/4-4,32,PALE[c],3)
+            text(x+i*w/4+w/8-2,465,f"GPU {i}   {role}",10.5,c,True,"center")
+    for i in range(4):
+        panel(501+i*90,f"gpu{i}_kv_gib",f"GPU {i}","GiB",INK,(0,20),[0,10,20])
+    text(32,884,"Queue and cache pressure",14,INK,True)
+    text(1167,884,"A request may appear in more than one row.",11,SUB,False,"right")
+    for i,(key,entry,m,c) in enumerate([("waiting_for_decode","Awaiting decode",50,OLD),
+              ("held_by_prefill","Held on prefill",50,P),("prefill_engine_queue","Prefill queue",360,HOST)]):
+        panel(911+87*i,key,entry,"requests",c,(0,m),[0,m])
+    text(32,1203,"Client latency",14,INK,True)
+    text(1167,1203,"Grouped by scheduled arrival  ·  logarithmic scales  ·  lower is better",11,SUB,False,"right")
+    panel(1235,"ttft_median_ms","Median TTFT","ms",U,(50,550000),[100,1000,10000,100000],["100","1k","10k","100k"],log=True,h=86)
+    panel(1344,"first_gap_median_ms","Median first gap","ms",OLD,(50,80000),[100,1000,10000],["100","1k","10k"],log=True,h=86)
+    panel(1453,"tpot_mean_ms","Mean TPOT","ms / token",D,(10,1000),[10,100,1000],log=True,h=86)
+    text(32,1621,"P = prefill. D = decode. The first gap runs from token 1 to token 2. Each reply with two or more tokens counts once for TPOT.",11,SUB)
+    text(32,1655,"Latencies include replies that finish after minute 30. KV and queue rows show means over 20 one-second samples.",11,SUB)
+    finish("timeline_compare" if paired else "timeline_"+layouts[0].lower())
 
 def budgets():
     board(465,"1.5     /     UNIFORM     /     DYNAMIC ROUTING",
@@ -342,13 +432,16 @@ def budgets():
 
 if __name__ == "__main__":
     roles()
+    storage()
     handoff()
+    history()
     coverage()
     paths()
     transfer()
     routing()
     route_results()
     balance()
+    timeline()
     for config in ["1P3D","2P2D"]:
-        timeline(config)
+        timeline((config,))
     budgets()

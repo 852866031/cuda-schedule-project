@@ -1,6 +1,6 @@
 # 3. When should we disaggregate prefill and decode?
 
-[Motivation](#motivation) · [Cache delivery](#11-deliver-the-whole-prompt-cache) · [Transfer](#12-choose-a-transfer-method) · [Routing](#13-choose-where-each-request-runs) · [GPU allocation](#14-allocate-four-gpus) · [Selected configurations](#15-choose-the-two-configurations-for-comparison)
+[Motivation](#motivation) · [KV cache](#how-to-transfer-the-kv-cache) · [Recomputation](#11-avoid-prompt-recomputation) · [Transfer](#12-choose-a-transfer-method) · [Routing](#13-choose-where-each-request-runs) · [GPU allocation](#14-allocate-four-gpus) · [Selected configurations](#15-choose-the-two-configurations-for-comparison)
 
 ## Motivation
 
@@ -24,9 +24,9 @@ We use three client-side latency metrics to assess the trade-offs between Unifor
 
 For a reply of *N* tokens, TPOT is the time from token 1 to token *N* divided by (*N* − 1). The logs call the individual gaps after the first one `later_itl`. We pool those gaps across replies to compute the 99th percentile (P99).
 
-## Part 1. Choosing a configuration for the comparison
+## Part 1. Find the optimal config
 
-We first check whether decode really avoids prompt work. We then choose how to move the cache, route requests and divide four GPUs. Finally, we tune the Uniform baseline for the same goal of reducing long pauses.
+Our goal is to reduce long pauses in ongoing replies while tracking what the incoming user pays. We select among the configurations tested on four GPUs with this workload.
 
 | Fixed setting | Value |
 |---|---|
@@ -36,41 +36,99 @@ We first check whether decode really avoids prompt work. We then choose how to m
 | Prefix storage | LMCache 0.5.5 multiprocess server, 256 GiB of host RAM, 256-token chunks |
 | Scheduling | 2,048 tokens per step, with a second Uniform setting of 512. This budget covers all requests in the step |
 
-### 1.1 Deliver the whole prompt cache
+### How to transfer the KV cache
 
-In our first 30-minute 1P3D replay of the Bailian Coder trace, decode reported the entire prompt cached in [only **4 of 2,848** handoffs](figures/pd_setup/cache_audit.csv). Most misses were small. In 2,294 cases, fewer than 256 positions were missing. In another 550, at least 256 were missing.
+A handoff has three decisions. **What must reach decode?** Every prompt position, including a partial last page. **How should it get there?** We compare host memory and direct GPU copies. **Which GPU should receive it?** We compare two routing policies.
 
-Two things went wrong. The original host cache stored complete chunks, leaving out a short final chunk. Even a perfectly aligned prompt could arrive on decode while prefill was still writing the cache. In six of eight immediate lookup probes, the last eight chunks were locked for writing.
+#### 1.1 Avoid prompt recomputation
 
-![How a 4,138-token prompt fits into host chunks and physical GPU pages](figures/pd_setup/handoff.png)
+**How vLLM stores KV in this experiment.** Each GPU runs its own vLLM engine. The engine stores keys and values for all 36 model layers in GPU memory. A physical page covers 16 token positions. A request keeps an ordered list of page IDs, so the pages need not be adjacent. vLLM can reuse matching prefix blocks that are already on the same GPU.
 
-**Why it matters to the other users.** We kept eight replies running on GPU 3 and sent a fresh 8,192-token prompt to a dedicated prefill GPU. In seven trials, GPU 3 had to recompute 2,048 prompt tokens. In the other seven it only processed the token returned by prefill.
+For reuse across engines, our original LMCache MP connector also stored KV in host RAM. It grouped 16 GPU pages into one **256-token chunk** and published only complete chunks. That storage rule belonged to this connector configuration. vLLM could still represent a partly filled page on the GPU.
 
-![With 2,048 missing positions the typical peak pause was 152 ms, against 20 ms with full coverage](figures/pd_setup/coverage.png)
+![A 4,138-token prompt fits on the GPU but the original host store leaves out the last 42 tokens](figures/pd_setup/storage.png)
 
-For each ongoing reply we took its longest pause in the two seconds after arrival, then the median across eight replies. The figure groups 14 original trials by observed coverage. The [trial records](figures/pd_setup/coverage.csv) also include both reruns with full transfers. Some trials delayed submission by 100 ms, so this is a diagnosis of the original path. We excluded those early replays from the final comparison.
+**Why decode recomputed input tokens.** The original client sent the prompt and token 1 to decode. Decode looked for a matching prefix locally and in LMCache, then computed the missing suffix. Two failures mattered.
 
-**The fix.** LMCache still handles prefix reuse. A separate transfer path holds the source pages on prefill, reserves destination pages and copies all valid positions, including the short last page. The destination confirms completion before the scheduler can run the new request. Prefill releases its references after acknowledgment. Existing replies continue throughout.
+- **Incomplete last chunk.** With 4,138 fresh input tokens, the host store covered 4,096. Without a local hit, decode had to compute at least 42 prompt positions again. Waiting longer could not fill that chunk.
+- **Write still in progress.** Even with 8,192 tokens, an exact multiple of 256, six of eight immediate lookups found the last eight chunks locked for writing. That left 2,048 positions to recompute.
 
-In each subsequent full split replay, all **2,848 measured handoffs** passed the length and ordering checks. The first decode step processed exactly one new token to produce token 2, with zero prompt recomputation. The other 18 requests ended at token 1.
+In the [first 30-minute 1P3D replay](figures/pd_setup/cache_audit.csv), only **4 of 2,848** handoffs reported complete coverage. Of the others, 2,294 missed fewer than 256 positions and 550 missed at least 256. We use this run only to diagnose the original path.
 
-### 1.2 Choose a transfer method
+**What we changed.** We kept LMCache for prefix reuse and added a direct handoff for the current request. Prefill holds its source pages until the transfer is acknowledged. Decode reserves destination pages but keeps the new request out of its compute batch until the device confirms completion.
 
-We compared three ways to move the same cache. Only the third deliberately pauses ongoing generation.
+![Source and destination page lists, transfer completion and admission of the new request](figures/pd_setup/handoff.png)
 
-![Host staging, asynchronous NVLink and paused NVLink, showing what happens to existing replies](figures/pd_setup/paths.png)
+For 4,138 tokens we copy 259 physical pages. The last page carries ten valid positions. Decode counts all 4,138 prompt positions as cached and processes only token 1 to produce token 2. That first decode step is ordinary generation.
 
-**First, isolate the copy.** With idle GPUs and contiguous buffers equivalent to 8,192 input tokens, the median transfer took 195.67 ms through host RAM, 99.34 ms if the data was already on the host, and 4.40 ms directly between GPUs. These [225 timings across five sizes](figures/pd_setup/isolated.csv) give a reference for bandwidth. Serving also involves scattered KV pages and concurrent computation.
+**Did it work?** We kept eight replies running on GPU 3 and injected an 8,192-token prompt on a prefill GPU. If GPU 3 must redo input work, all eight replies can pause.
 
-**Then run the model.** Eight replies on GPU 3 each generate 320 tokens. Once all eight reach token 40, GPU 0 prefills a prompt for an eight-token reply. We test three lengths and three transfer methods, with five repetitions per combination. The 4,138-token case includes a partial final page. We excluded an early pilot because buffer setup prevented the intended overlap with ongoing replies.
+![Peak pauses for the original partial and full hits and two reruns with complete transfers](figures/pd_setup/coverage.png)
 
-![Device copy, incoming first gap and existing pauses at three prompt lengths](figures/pd_setup/transfer.png)
+In the [original 14 trials and two 14-trial reruns](figures/pd_setup/coverage.csv), the typical longest pause was 152 ms with partial coverage and about 20 ms with full coverage. The original rows group trials by observed coverage. Some trials added a 100 ms submission delay, so the original grouping is diagnostic.
 
-At 8,192 tokens, asynchronous NVLink reduced the new reply's first gap from **325.4 to 95.7 ms** compared with host staging. The typical peak pause for ongoing replies stayed near 20 ms. Pausing decode saved the new reply another 5.9 ms, but the peak pause for existing replies rose from **19.9 to 32.5 ms**.
+Both reruns delivered the full cache every time. In each subsequent full split replay, all **2,848 measured handoffs** passed the cache-length and admission-order checks with zero prompt recomputation. The 18 remaining requests ended at token 1.
 
-**We chose asynchronous NVLink with one paged copy kernel.** At the same input length, replacing batched memory copies with one kernel across all 36 layers reduced median asynchronous copy time from 23.56 to 4.99 ms. The two [45-trial series](figures/pd_setup/transfer.csv) used separate launches, so page fragmentation could also differ. Each series passed nine output checks against a fresh Uniform run.
+#### 1.2 Choose a transfer method
 
-### 1.3 Choose where each request runs
+**Where does earlier KV come from?** Consider a second turn in a conversation. The prompt contains an earlier prefix and new input. The prefix may already be on the selected prefill GPU, available in host RAM, or absent from both. In the final replay, **decode always receives the complete prompt cache from the prefill GPU**, regardless of how prefill assembled it.
+
+![A local or host prefix joins newly computed KV on prefill before the whole prompt is copied to decode](figures/pd_setup/history.png)
+
+| Input at this turn | What prefill does | How the KV reaches decode in the final replay |
+|---|---|---|
+| Earlier prefix on the selected GPU | Reuse local pages | Prefill → decode over NVLink |
+| Earlier prefix available only in host RAM | Restore matching chunks from LMCache | Host → prefill, then prefill → decode |
+| New input or an earlier prefix missing from cache | Compute the missing positions | Prefill → decode over NVLink |
+
+Each decode request uses a private cache key. An earlier turn on that decode GPU cannot supply a local hit. For example, in one 1P3D replay request, prefill reported **6,656 cached positions out of 7,673**. It computed the remaining 1,017, then sent all 7,673 valid positions to GPU 3. The counters do not distinguish local and host hits for that request.
+
+Across the [2,848 measured 1P3D transfers](figures/pd_setup/handoffs.csv), prefill reported 8.43 million cached positions out of 16.38 million. Those positions still crossed the link. Prefix reuse saved prefill computation while leaving the handoff size unchanged.
+
+**Could decode load earlier KV directly from host RAM?** That would let prefill send only the new portion if both sources had matching, complete data. We measured the host read alone with a preloaded buffer. We did not run an end-to-end test combining a host prefix and a fresh GPU suffix. The host staging test below makes a new host copy of the **entire prompt** on every trial.
+
+##### Three paths tested during generation
+
+![Full-cache host staging and direct NVLink copies, with existing decode streams running or paused](figures/pd_setup/paths.png)
+
+1. **Host staging.** Copy all pages from GPU 0 to a pinned host buffer, then from that buffer to GPU 3. A worker waits for the two copies while existing replies continue.
+2. **Asynchronous NVLink.** GPU 3 reads GPU 0's pages directly on a dedicated CUDA stream. Existing generation can overlap the copy.
+3. **Paused NVLink.** Use the same direct path but stop existing decode work at a step boundary until the copy finishes. This tests the cost of giving the transfer exclusive time.
+
+<details>
+<summary>Reference measurements with idle GPUs and contiguous buffers</summary>
+
+We timed 15 copies per size and path, including host submission and waiting for completion. Each column shows median milliseconds. The middle column measures just the second leg of a host transfer with the data already staged.
+
+| Input equivalent (tokens) | GPU → host → GPU (ms) | Host → GPU only (ms) | GPU → GPU (ms) |
+|---:|---:|---:|---:|
+| 512 | 13.23 | 6.76 | 0.36 |
+| 2,048 | 50.86 | 25.60 | 1.17 |
+| 4,138 | 100.53 | 50.79 | 2.28 |
+| 8,192 | 195.67 | 99.34 | 4.40 |
+| 16,384 | 386.47 | 197.11 | 8.71 |
+
+[225 isolated timings summarized by transfer path](figures/pd_setup/isolated.csv). These tests exclude model work, cache lookup and queueing.
+
+</details>
+
+##### What the new user and the eight existing users experience
+
+GPU 3 runs eight replies of 320 tokens each. Once all eight reach token 40, GPU 0 reads a fresh prompt for an eight-token reply. Each group of three rows below holds the prompt length fixed and changes only the transfer method. We excluded a pilot in which buffer setup prevented the intended overlap.
+
+| Figure column | What the clock measures |
+|---|---|
+| **KV copy (ms)** | GPU time spent moving KV. Host staging sums both copies |
+| **First gap (ms)** | The new user's wait from token 1 to token 2, including the copy, dispatch, scheduling and generation |
+| **Peak pause (ms)** | The longest gap in each existing reply around the transfer, summarized by the median across eight replies |
+
+![Median KV copy time, new reply first gap and existing reply peak pause in milliseconds](figures/pd_setup/transfer.png)
+
+At **8,192 input tokens**, asynchronous NVLink reduced the first gap from **325.4 to 95.7 ms** compared with host staging. The existing replies' typical peak pause stayed near 20 ms. Pausing decode saved the new user another 5.9 ms, but the peak pause for existing users rose from **19.9 to 32.5 ms**.
+
+**We chose asynchronous NVLink with one paged copy kernel.** At the same input length, replacing batched memory copies with one kernel across all 36 layers reduced median asynchronous copy time from 23.56 to 4.99 ms. The two [45-trial series](figures/pd_setup/transfer.csv) used different launches, so page fragmentation could also differ. Each series passed nine output checks against a fresh Uniform run.
+
+#### 1.3 Choose where each request runs
 
 **Replay for the rest of Part 1.** We kept one in four root sessions from [Qwen Bailian Coder](../pd_jit/traces/bailian_coder_q4_30min.jsonl). Each run warmed up for ten minutes with 859 requests, then replayed the same 2,866 arrivals from minutes 52–82. We reconstructed shared input blocks, preserved parent dependencies and forced reply lengths. A child could send later than scheduled. We followed measured requests through completion, including those finishing after minute 30.
 
@@ -92,7 +150,7 @@ A smaller request can pass a larger one that does not fit. This can leave a larg
 
 </details>
 
-#### Did the routing change help across the whole run?
+##### Did the routing change help across the whole run?
 
 ![Per-GPU engine queues and distribution of the wait for decode space in 1P3D](figures/pd_setup/routing_results.png)
 
@@ -121,17 +179,17 @@ Adding a second prefill GPU leaves only two GPUs to finish the replies. Does the
 
 The surprising result is on the two **prefill** GPUs in 2P2D. They were busy only 16–18% of the time, yet each held about 17.7 GiB of active KV in a pool of roughly 19.4 GiB. To see why, follow the shared queue and the cache that prefill must retain.
 
-#### Disaggregate 1P3D
+#### The same workload, side by side
 
-![1P3D workload, per-GPU active KV, waiting requests, source holds and time to first token](figures/pd_setup/timeline_1p3d.png)
+Read across each row. The top bars show scheduled requests per second. Dark blue counts requests where prefill reused at least 256 previously seen prefix tokens. Total demand is identical, while actual reuse differs. The bottom rows show median TTFT, median first gap and mean time per output token (TPOT).
 
-At 1P3D, the shared queue was nonempty at 46 of 1,800 one-second samples. It peaked at six requests. GPU 0 averaged 0.94 GiB of active KV. The three decode GPUs absorbed most of the growth in cache demand during the replay.
+![Side-by-side workload, GPU cache, queue pressure, TTFT, first gap and average TPOT for 1P3D and 2P2D](figures/pd_setup/timeline_compare.png)
 
-#### Disaggregate 2P2D
+[Enlarge 1P3D](figures/pd_setup/timeline_1p3d.png) · [Enlarge 2P2D](figures/pd_setup/timeline_2p2d.png) · [20-second data](figures/pd_setup/timeline.csv)
 
-![2P2D on the same axes with a sustained decode queue, retained prefill cache and rising first-token delay](figures/pd_setup/timeline_2p2d.png)
+**1P3D.** The shared queue was nonempty at 46 of 1,800 one-second samples. It peaked at six requests. GPU 0 averaged 0.94 GiB of active KV. The three decode GPUs absorbed most of the growth in cache demand during the replay.
 
-At 2P2D, requests were already waiting for decode when measurement began. The shared queue was nonempty at **all 1,800 samples**. Until a transfer finishes, prefill has to keep the source pages. As those pages fill the pool, less space remains for incoming prompts. Around minute 13 the prefill engine queues begin to grow persistently, and time to first token climbs with them.
+**2P2D.** Requests were already waiting for decode when measurement began. The shared queue was nonempty at **all 1,800 samples**. Until a transfer finishes, prefill has to keep the source pages. As those pages fill the pool, less space remains for incoming prompts. Around minute 13 the prefill engine queues begin to grow persistently, and time to first token climbs with them.
 
 The two decode engines themselves show almost no queued requests because the router holds requests **before** sending them to an engine. Looking only at engine queues would hide the bottleneck.
 
@@ -139,6 +197,7 @@ The two decode engines themselves show almost no queued requests because the rou
 |---|---:|---:|
 | Median time to first token | 249 ms | 44.14 s |
 | Median gap between tokens 1 and 2 | 138 ms | 8.11 s |
+| Mean TPOT per reply | 24.75 ms | 282.92 ms |
 | Output tokens delivered per second | 1,274 | 1,075 |
 | Time to finish outstanding work after minute 30 | 183 s | 624 s |
 
@@ -147,7 +206,9 @@ The two decode engines themselves show almost no queued requests because the rou
 <details>
 <summary>How to read the workload and GPU timelines</summary>
 
-The top three rows show scheduled arrivals and requested input and output tokens per second. Output demand can differ from tokens delivered in the same interval. Each line below uses 20-second bins. The first-token line groups by scheduled arrival, measures from actual send, and uses a logarithmic scale in seconds. Latency includes completions after the window.
+Each column uses the same 20-second bins and axis ranges. Following [D14](../pd_jit/results/fig_d14_jit_limit.png), the dark segment requires both a prefix seen earlier in replay order, including warm-up, and at least 256 cached input tokens reported by prefill. We counted 1,338 such arrivals for 1P3D and 1,381 for 2P2D. The other arrivals appear in light blue.
+
+The three latency rows use logarithmic scales. We group by scheduled arrival and include late completions. TTFT starts at actual send. The first gap and TPOT exclude one-token replies. For each bin we take the arithmetic mean of per-reply TPOT values, weighting short and long replies equally. A long first gap can therefore push the mean up even if later tokens arrive regularly.
 
 GPU busy time measures the fraction of time with a kernel active. Active KV is the vLLM cache pool size multiplied by reported occupancy. The allocated pool can stay large even when few pages are active. The [device table](figures/pd_setup/devices.csv) also records total GPU memory. We sampled the shared queue and retained prompts at one-second midpoints from logged events. A request can appear in both counts. The prefill queue sums the prefill engines. [Timeline data](figures/pd_setup/timeline.csv)
 
