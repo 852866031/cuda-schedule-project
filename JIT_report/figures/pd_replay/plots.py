@@ -26,6 +26,42 @@ def finish(name):
     art.plt.close(art.fig)
 
 
+def overview():
+    board(943,"PART 3     /     BAILIAN CODER     /     DYNAMIC ROUTING",
+          "How the two layouts compare over 30 minutes",
+          "Qwen3-8B on four A100s   ·   2,866 scheduled arrivals per layout   ·   Each pair of bars starts at zero and has its own scale.")
+    legend(171,"↓   Lower is better          ↑   Higher is better")
+    metrics=[
+        ("Median TTFT","Request sent to token 1","ttft_p50_ms","ms",1),
+        ("Median first gap","Token 1 to token 2","first_gap_p50_ms","ms",1),
+        ("Median time to token 2","Request sent to token 2","token2_p50_ms","ms",1),
+        ("P90 TPOT","90th percentile of later gaps","tpot_p90_ms","ms",1),
+        ("P99 TPOT","99th percentile of later gaps","tpot_p99_ms","ms",1),
+        ("Avg TPOT per reply","Includes the first gap","avg_tpot_mean_ms","ms",2),
+        ("Median time to last token","Request sent to final token","e2e_p50_ms","s",2),
+        ("Output rate","Tokens delivered during replay","output_s","tokens/s",0),
+        ("Time to finish remaining work","After minute 30","drain_s","s",0)]
+    for i,(title,subtitle,key,unit,precision) in enumerate(metrics):
+        row,col=divmod(i,3)
+        x,y=212+388*col,238+238*row
+        if not col:
+            line(32,y-36,1168,y-36)
+        else:
+            line(x-194,y-17,x-194,y+181)
+        arrow="↑" if key=="output_s" else "↓"
+        text(x,y,f"{arrow}  {title}",13,INK,True,"center")
+        text(x,y+27,subtitle,11,SUB,False,"center")
+        values=[float(RUN["main",l][key])/(1000 if key=="e2e_p50_ms" else 1) for l in COLORS]
+        base=y+181
+        line(x-151,base,x+151,base,LINE,1.3)
+        for center,v,c in zip([x-78,x+78],values,COLORS.values()):
+            h=107*v/max(values)
+            box(center-49,base-h,98,h,c,2)
+            text(center,base-h-16,f"{v:,.{precision}f} {unit}",12,c,True,"center")
+    line(32,916,1168,916)
+    finish("overview")
+
+
 def replay(layouts=(UNIFORM,SPLIT)):
     pair=len(layouts)==2
     title="The same 30 minutes on four GPUs" if pair else layouts[0]+" on the 30-minute replay"
@@ -106,11 +142,11 @@ def replay(layouts=(UNIFORM,SPLIT)):
     finish("main" if pair else "uniform" if layouts[0]==UNIFORM else "disaggregate")
 
 
-def legend(y):
+def legend(y, note="Lower latency is better"):
     for x,l in [(32,UNIFORM),(282,SPLIT)]:
         box(x,y-7,19,14,COLORS[l],2)
         text(x+28,y,l,12,COLORS[l],True)
-    text(1167,y,"Lower latency is better",11,SUB,False,"right")
+    text(1167,y,note,11,SUB,False,"right")
 
 
 def tails():
@@ -275,6 +311,7 @@ def pressure():
 
 
 if __name__=="__main__":
+    overview()
     replay()
     for layout in COLORS:
         replay((layout,))

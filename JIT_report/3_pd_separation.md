@@ -339,17 +339,7 @@ GPU busy time measures the fraction of time with a kernel active. Active KV is t
 
 We replayed minutes 52–82 once per layout after ten minutes of warm-up. Both runs used Dynamic Routing and the same 2,866 scheduled arrivals. The [two setups](#25-configurations-for-the-main-comparison) differ in both GPU assignment and step budget.
 
-| Client measurement | Uniform 512 | Disaggregate 1P3D |
-|---|---:|---:|
-| Median TTFT | 321.6 ms | **248.6 ms** |
-| Median first gap | **15.7 ms** | 137.8 ms |
-| Median time to second token | **339.1 ms** | 395.4 ms |
-| P90 TPOT | **27.3 ms** | 29.8 ms |
-| P99 TPOT | 72.4 ms | **46.4 ms** |
-| Avg TPOT per reply | **22.41 ms** | 24.75 ms |
-| Median time to last token | **10.74 s** | 11.25 s |
-| Output tokens per second | 1,277 | 1,274 |
-| Time to finish outstanding work after minute 30 | 165 s | 183 s |
+![Nine paired bar charts compare Uniform 512 and Disaggregate 1P3D. Lower is better for all eight time metrics. Higher is better for output rate. Median TTFT falls from 321.6 to 248.6 ms and P99 TPOT from 72.4 to 46.4 ms.](figures/pd_replay/overview.png)
 
 ### 3.1 The same 30 minutes, side by side
 
