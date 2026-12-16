@@ -223,7 +223,7 @@ At **8,192 input tokens**, asynchronous NVLink reduced the first gap from **325.
 
 #### 2.3 Choose where each request runs
 
-**Replay for the rest of Part 2.** We kept one in four root sessions from [Qwen Bailian Coder](../pd_jit/traces/bailian_coder_q4_30min.jsonl). Each run warmed up for ten minutes with 859 requests, then replayed the same 2,866 arrivals from minutes 52–82. We reconstructed shared input blocks, preserved parent dependencies and forced reply lengths. A child could send later than scheduled. We followed measured requests through completion, including those finishing after minute 30.
+**Main replay for Part 2.** We kept one in four root sessions from [Qwen Bailian Coder](../pd_jit/traces/bailian_coder_q4_30min.jsonl). The main runs warmed up for ten minutes with 859 requests, then replayed the same 2,866 arrivals from minutes 52–82. The three-way 2P2D routing comparison uses a shorter window, marked below. We reconstructed shared input blocks, preserved parent dependencies and forced reply lengths. A child could send later than scheduled. We followed measured requests through completion, including those finishing after minute 30.
 
 ##### Uniform · How the three policies choose a GPU
 
@@ -280,15 +280,19 @@ In the two default runs, bundled arrivals hid 51 individual gaps at 512 and 54 a
 
 </details>
 
-##### Disaggregate · How the two policies choose prefill and decode GPUs
+##### Disaggregate · How the three policies choose prefill and decode GPUs
 
-Now a reply that continues past token 1 needs two placements. **1P3D** has one prefill GPU and three decode GPUs. **2P2D** has two of each. We tested Session Pin and Dynamic Routing on both splits. The vLLM Default experiments covered Uniform only.
+A reply that continues past token 1 needs two placements. **1P3D** has one prefill GPU and three decode GPUs. **2P2D** has two of each. All three policies use asynchronous NVLink to deliver the complete prompt KV before decode starts. The key difference is **when the router commits to a decode GPU**.
 
-![Session Pin fixes both destinations at arrival. Dynamic chooses prefill at arrival and decode after token 1. The lower panel follows the same three turns of session 18376 through 1P3D and 2P2D.](figures/pd_setup/routing.png)
+![Session Pin chooses both GPUs at arrival. vLLM Default selects a decode GPU after token 1 and checks space there. Dynamic first checks which GPUs can fit the request. The lower panel shows three recorded turns per layout.](figures/pd_setup/routing.png)
 
-**Session Pin Routing** maps the session ID separately into the prefill and decode pools at arrival. If the chosen decode GPU lacks room, the request waits there. Prefill may reuse prior turns. Decode uses a unique cache key per request, so returning to the same decode GPU brings no cross-request KV reuse.
+**Session Pin Routing** maps the session ID separately into each pool at arrival. If the chosen decode GPU lacks room, the request waits there. Prefill may reuse prior turns. Decode uses a unique cache key per request, so pinning brings no cross-request KV reuse there.
 
-**Dynamic Routing** uses the Uniform scoring rule to choose between the two prefill GPUs in 2P2D. In 1P3D all prompts go to GPU 0. After token 1, the client checks which decode GPUs can hold the entire prompt KV and reserves space on the least loaded eligible GPU. If none fits, the request waits in a shared queue. For request 19015 in 1P3D, this let the client switch from GPU 2 to GPU 1 while prefill stayed on GPU 0.
+**vLLM Default** runs one vLLM service per pool. Each service uses the built-in load balancer described above. After token 1, the client sends the request to the decode endpoint without specifying a GPU. The connector then checks space on the selected GPU. If the KV does not fit, it retries there. The pool routing is native to vLLM. Our connector handles the capacity check and transfer.
+
+**Dynamic Routing** uses the Uniform scoring rule for prefill when there is a choice. After token 1, it checks capacity across the entire decode pool **before** choosing the least loaded GPU that fits. If none fits, a shared queue lets the request wait for any eligible GPU.
+
+In the [1P3D example](figures/pd_setup/routing_example.csv), all three turns started on GPU 0. Session Pin kept decode on GPU 2. Default chose GPUs 1, 2 and 3. Dynamic chose GPUs 2, 2 and 1.
 
 <details>
 <summary>How Dynamic Routing checks decode capacity and ranks eligible GPUs</summary>
@@ -299,26 +303,37 @@ Among eligible GPUs, the score adds the active request count, 1.5 times the engi
 
 </details>
 
-##### Disaggregate · Results for both policies
+##### Disaggregate · Results for all three policies
 
-![Dynamic Routing lowers mean TTFT, first gap and mean total time for both 1P3D and 2P2D. P99 TPOT after token 2 rises slightly in both layouts.](figures/pd_setup/split_routing_results.png)
+Compare policies **within each panel**. The [matched replays](figures/pd_setup/split_routing.csv) cover 30 minutes for 1P3D and five minutes for 2P2D. Section 2.4 compares the two layouts on the same 30-minute window.
 
-**1P3D gained most during the handoff.** The mean first gap fell from **4.72 s to 0.17 s**. Mean KV copy time was 3.61 ms in both runs. Most of the saving came from waiting less for decode space. Once token 2 arrived, P99 TPOT rose slightly from 42.9 to 46.4 ms.
+![For 1P3D, Dynamic has the lowest P99 first gap and Default has the lowest P99 TPOT. In the five-minute 2P2D replay, all three policies have P99 first gaps above 70 seconds.](figures/pd_setup/split_routing_results.png)
 
-**2P2D still had long queues.** Mean TTFT fell from 117.80 to 92.79 s, while median TTFT rose from 37.8 to 44.1 s. Section 2.4 examines why a second prefill GPU did not solve this problem.
+**1P3D · The biggest difference was in the slowest handoffs.** Default and Dynamic had nearly identical median first gaps, 137 and 138 ms. At P99 the first gap was **91.79 s with Session Pin, 2.59 s with Default and 0.96 s with Dynamic**. After token 2, Default had the lowest P99 TPOT, 37.2 ms versus 46.4 ms for Dynamic. Default also finished replies slightly sooner on average, 19.33 versus 19.77 s. Output rates differed by less than 0.3% between these two runs.
+
+**2P2D · All three policies had long waits.** We replayed minutes 62–67 with 472 requests after 189 warm-up requests. Dynamic had the lowest mean TTFT at 1.64 s. Default had the lowest mean first gap at 7.72 s and the lowest P99 TPOT at 42.5 ms. Only 471 replies continued past token 1, so a few long waits strongly influence P99.
 
 <details>
-<summary>1P3D · Per-GPU queues and the wait for decode space</summary>
+<summary>1P3D · Where the handoff time went</summary>
 
-![Per-GPU engine queues and distribution of the wait for decode space in 1P3D](figures/pd_setup/routing_results.png)
+![Mean queue lengths for each GPU and time from prompt readiness to decode reservation across all three policies. Default averaged 107.3 ms before reservation and Dynamic averaged 52.3 ms.](figures/pd_setup/routing_results.png)
 
-The median time from prompt readiness to reserving decode space changed by only 1.5 ms. The **mean fell from 4.60 s to 52.3 ms** because the longest waits shrank. The mean wait inside the prefill engine fell from **4.81 s to 135 ms**. This average includes all 3,725 requests with warm-up and contributes to TTFT.
+Default waits inside the selected engine. Dynamic can wait outside the engines in a shared queue. To include both, we measured from **prompt KV ready to decode space reserved**. The mean was 4.60 s with Session Pin, 107.3 ms with Default and 52.3 ms with Dynamic. The subsequent NVLink copy averaged 3.61–3.65 ms.
+
+All 29 of Default’s longest first gaps involved a local capacity wait. They averaged 6.32 s, with 6.17 s before reservation. The logs do not establish whether another GPU could have accepted each request immediately.
 
 </details>
 
-**What changed together.** In the split runs, Session Pin reserved space for the declared output cap, which revealed the final length in this replay. Dynamic Routing changed both placement and reservations. The host cache read lease also increased from 300 to 5,400 seconds for Uniform and 1P3D. Both 2P2D runs used 5,400 seconds. The [eight client-routed runs](figures/pd_setup/replays.csv) measure the combined change.
+<details>
+<summary>Deployment differences and the 30-minute 2P2D control</summary>
 
-**We chose Dynamic Routing for both architectures.** It gave Uniform 512 the shortest mean wait for token 1 and greatly reduced the wait for token 2 on 1P3D.
+The two Default deployments used native vLLM placement within each pool. All 2,848 measured 1P3D transfers and 471 measured 2P2D transfers completed with zero prompt recomputation, preemptions or request errors. Default and Dynamic used the same reserve margins, enforced at different stages. Session Pin reserved the declared output cap, which revealed the final length in this replay. API topology and host cache lease settings also differed across deployments. Each configuration ran once per window.
+
+The [30-minute client-routed runs](figures/pd_setup/replays.csv) cover Session Pin and Dynamic on both layouts. In 2P2D, mean TTFT fell from 117.80 to 92.79 s while median TTFT rose from 37.8 to 44.1 s. We have no 30-minute Default result for 2P2D.
+
+</details>
+
+**Our choice for the main comparison is Dynamic Routing.** We prioritize a fast start on Uniform 512 and avoiding long stalls between tokens 1 and 2 on Disaggregate 1P3D. Against Default, Dynamic reduced mean TTFT by **16%** on Uniform 512 and the P99 first gap by **63%** on 1P3D. If pauses after token 2 matter most, Default performed better on 1P3D.
 
 <a id="14-allocate-four-gpus"></a>
 
