@@ -175,11 +175,11 @@ The table follows all measured arrivals. Each pair shows **Session Pin Routing �
 
 ### 1.4 Allocate four GPUs
 
-Adding a second prefill GPU leaves only two GPUs to finish the replies. Does the extra prefill capacity help on this trace?
+**Why did a second prefill GPU make the first token slower?** On four GPUs, moving from 1P3D to 2P2D took one GPU away from decode. The two remaining decode GPUs could not accept completed prompts fast enough. Prefill had to hold those prompts’ KV, leaving little room to start new requests. Median TTFT rose from **249 ms to 44.14 s**.
 
 ![Per-GPU busy time, active KV memory and waiting requests for the two splits](figures/pd_setup/balance.png)
 
-The surprising result is on the two **prefill** GPUs in 2P2D. They were busy only 16–18% of the time, yet each held about 17.7 GiB of active KV in a pool of roughly 19.4 GiB. To see why, follow the shared queue and the cache that prefill must retain.
+The two prefill GPUs in 2P2D were busy only 16–18% of the time, yet each held about 17.7 GiB of active KV in a pool of roughly 19.4 GiB. A GPU can have idle compute and still lack enough free cache pages for the next prompt.
 
 #### The same workload, side by side
 
@@ -189,11 +189,20 @@ Read across each row. The top bars show scheduled requests per second. Dark blue
 
 [Enlarge 1P3D](figures/pd_setup/timeline_1p3d.png) · [Enlarge 2P2D](figures/pd_setup/timeline_2p2d.png) · [20-second data](figures/pd_setup/timeline.csv)
 
-**1P3D.** The shared queue was nonempty at 46 of 1,800 one-second samples. It peaked at six requests. GPU 0 averaged 0.94 GiB of active KV. The three decode GPUs absorbed most of the growth in cache demand during the replay.
+#### How an earlier reply delays the next request
 
-**2P2D.** Requests were already waiting for decode when measurement began. The shared queue was nonempty at **all 1,800 samples**. Until a transfer finishes, prefill has to keep the source pages. As those pages fill the pool, less space remains for incoming prompts. Around minute 13 the prefill engine queues begin to grow persistently, and time to first token climbs with them.
+1. **Request A already has token 1.** It waits for a decode GPU with enough free KV space. That wait lengthens A’s **first gap**. It cannot change A’s TTFT.
+2. **Prefill keeps A’s pages until the copy finishes.** In 2P2D, about 31 prompts on average still held pages on prefill, compared with fewer than one in 1P3D. The router holds requests outside the decode engines, so their own queues look nearly empty.
+3. **Request B arrives.** If prefill cannot allocate enough pages, B waits before it can start. This raises **B’s TTFT**. In the right column, the prefill queue starts growing persistently around minute 13. It averages about 345 waiting requests in the last minute.
 
-The two decode engines themselves show almost no queued requests because the router holds requests **before** sending them to an engine. Looking only at engine queues would hide the bottleneck.
+**Where the extra time went.** The mean wait before the first prefill step grew by about **71 seconds**. The time from that step to token 1 grew by only **51 milliseconds**.
+
+| Time on the prefill servers | 1P3D | 2P2D |
+|---|---:|---:|
+| Mean queue time before first scheduling | 0.135 s | 71.137 s |
+| Mean time from first scheduling to token 1 | 0.251 s | 0.302 s |
+
+These [vLLM counter averages](figures/pd_setup/prefill_wait.csv) cover all 3,725 requests per run, including warm-up and late completions. The timelines and client results below use the 2,866 measured arrivals. The two server intervals exclude client and network overhead.
 
 | Dynamic Routing on the same 30 minutes | 1P3D | 2P2D |
 |---|---:|---:|

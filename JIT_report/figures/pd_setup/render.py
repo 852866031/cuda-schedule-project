@@ -400,8 +400,9 @@ def balance():
 
 def timeline(layouts=("1P3D", "2P2D")):
     paired=len(layouts)==2
-    title="One or two prefill GPUs on the same 30-minute replay" if paired else "Disaggregate "+layouts[0]+" on the 30-minute replay"
-    board(1688,"1.4     /     BAILIAN CODER     /     DYNAMIC ROUTING",title,
+    title="Why did the second prefill GPU increase time to first token?" if paired else "Disaggregate "+layouts[0]+" on the 30-minute replay"
+    explain="2P2D" in layouts
+    board(1688+126*explain,"1.4     /     BAILIAN CODER     /     DYNAMIC ROUTING",title,
           "Qwen3-8B on four A100s. Each run uses 2,866 arrivals and 20-second bins. Time zero follows ten minutes of warm-up.")
     x0=[198,714] if paired else [198]
     w=450 if paired else 970
@@ -434,6 +435,10 @@ def timeline(layouts=("1P3D", "2P2D")):
                     color=P if i<int(layout[0]) else D
                 a.plot(mid,v,c=color,lw=1.65)
                 if not log:a.fill_between(mid,0,v,color=color,alpha=.12)
+            if layout=="2P2D" and key in ("prefill_engine_queue","ttft_median_ms"):
+                a.axvline(13,color=OLD,ls="--",lw=1.15)
+                if key=="prefill_engine_queue":
+                    a.text(12.3,290,"~13 min",fontsize=10,weight="bold",color=OLD,ha="right",va="center")
             if key=="tpot_mean_ms":a.set_xlabel("Minutes into replay",fontsize=11,labelpad=7)
     for x,l,points in zip(x0,layouts,data):
         n=round(sum(vals(points,'arrivals_with_reuse_s'))*20)
@@ -466,6 +471,11 @@ def timeline(layouts=("1P3D", "2P2D")):
     panel(1453,"tpot_mean_ms","Mean TPOT","ms / token",D,(10,1000),[10,100,1000],log=True,h=86)
     text(32,1621,"P = prefill. D = decode. The first gap runs from token 1 to token 2. Each reply with two or more tokens counts once for TPOT.",11,SUB)
     text(32,1655,"Latencies include replies that finish after minute 30. KV and queue rows show means over 20 one-second samples.",11,SUB)
+    if explain:
+        box(32,1690,1136,102,PALE[OLD])
+        text(52,1721,"2P2D",13,OLD,True)
+        text(156,1721,"Two decode GPUs fall behind. Prefill keeps earlier requests’ KV, so new prompts wait for free pages.",12,INK,True)
+        text(156,1760,"Around minute 13, the prefill queue grows and the first token takes longer to arrive.",12,INK)
     finish("timeline_compare" if paired else "timeline_"+layouts[0].lower())
 
 def budgets():
