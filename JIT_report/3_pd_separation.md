@@ -401,9 +401,9 @@ We kept both setups fixed. First we controlled prompt length, reply length and a
 
 ### 4.1 Synthetic workloads
 
-The most useful comparison is the last two rows. The requests have identical prompts, outputs and order. In one run they arrive evenly. In the other, all 15 requests in each ten-second interval arrive within its first second.
+Compare the bottom two rows. Each block in the [first 20 seconds](figures/pd_replay/synthetic_arrivals.csv) represents one scheduled request. Blue means 8,192 input tokens and orange means 512. The two runs have identical prompts, outputs and order. Only the timing changes.
 
-![Latency for long prompts, long replies and the same mixed requests arriving evenly or in bursts. The first-token advantage reverses under bursts.](figures/pd_replay/synthetic.png)
+![Mini timelines show 15 requests spread over ten seconds or packed into the first second. 1P3D leads on all four measures with even mixed arrivals. Uniform starts and finishes sooner in bursts, while 1P3D keeps P99 TPOT lower.](figures/pd_replay/synthetic.png)
 
 **Even arrivals favored 1P3D for the mixed workload.** Median TTFT fell from 484 to 351 ms and replies finished 0.39 s sooner at the median. **Bursts favored Uniform for startup and completion.** The single prefill GPU had up to 12 requests waiting, compared with at most three per Uniform GPU. Median TTFT reached 2.33 s on 1P3D versus 0.82 s on Uniform. Yet 1P3D still kept P99 TPOT near 30 ms.
 

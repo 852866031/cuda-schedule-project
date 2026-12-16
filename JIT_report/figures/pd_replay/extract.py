@@ -152,7 +152,7 @@ def paired_handoff(split_requests,path):
 
 if __name__=="__main__":
     earlier=seen_prefix()
-    totals,series,quantiles=[],[],[]
+    totals,series,quantiles,arrivals=[],[],[],[]
     for case in CASES:
         fingerprints=[]
         for arm in ARMS:
@@ -168,6 +168,14 @@ if __name__=="__main__":
                 series.extend(bins)
                 quantiles.extend(qs)
         assert fingerprints[0]==fingerprints[1],case
+        if case in ("prompt","generation","even","burst"):
+            # The two runs share one schedule. Keep the first 20 s for the in-row charts.
+            for second in range(20):
+                sizes=[int(r["nin"]) for r in req if second<=float(r["trace_s"])<second+1]
+                assert set(sizes)<={512,8192}
+                arrivals.append(dict(case=case,second=second,long_inputs=sizes.count(8192),
+                                     short_inputs=sizes.count(512)))
+    write("synthetic_arrivals",arrivals)
     write("runs",totals)
     write("replay",series)
     write("quantiles",quantiles)

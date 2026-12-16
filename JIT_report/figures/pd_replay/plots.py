@@ -243,32 +243,106 @@ def handoffs():
     finish("handoffs")
 
 
-def scenarios(public=False):
-    if public:
-        cases=[("window45","45–50 min","415 requests"),("window84","84–89 min","431 requests"),
-               ("half","0.5×","600 seconds"),("reference","1×","300 seconds"),
-               ("fast","1.5×","200 seconds"),("fast_repeat","1.5× repeat","Order reversed")]
-        board(965,"4.2     /     PUBLIC TRACE     /     BAILIAN CODER",
-              "At higher load the first token also arrives later on 1P3D",
-              "The first two rows replay different five-minute windows. The last four replay the same 472 requests from minutes 62–67.")
-    else:
-        cases=[("prompt","Long prompts","8,192 in · 128 out"),("generation","Long replies","512 in · 1,024 out"),
-               ("even","Mixed · even","15 every 10 s"),("burst","Mixed · bursts","15 in the first second")]
-        board(729,"4.1     /     SYNTHETIC WORKLOADS",
-              "Bursts change which layout starts replies sooner",
-              "Each run has 270 arrivals in three minutes. The two mixed runs use identical requests with different arrival times.")
+def synthetic():
+    board(908,"4.1     /     SYNTHETIC WORKLOADS",
+          "What if 15 requests arrive in one second instead of ten?",
+          "Each run has 270 requests in three minutes. The last two rows use the same requests in the same order. Only arrival times change.")
+    legend(168,"↓   Lower is better for all four latency measures")
+    arrivals=read("synthetic_arrivals")
+    cases=[
+        ("prompt","Long prompts","8,192 in · 128 out","Even spacing"),
+        ("generation","Long replies","512 in · 1,024 out","Even spacing"),
+        ("even","Mixed · even","576 tokens out","15 spread over 10 s"),
+        ("burst","Mixed · bursts","576 tokens out","15 in 1 s, then 9 s idle")]
+    cols=[("ttft_p50_ms","↓ TTFT","ms",2400,".0f"),
+          ("token2_p50_ms","↓ Token 2","ms since send",2500,".0f"),
+          ("tpot_p99_ms","↓ P99 TPOT","ms / token",60,".1f"),
+          ("e2e_p50_ms","↓ Finish","s since send",15,".2f")]
+    text(32,245,"Workload",12,INK,True)
+    text(202,234,"Scheduled arrivals",12,INK,True)
+    text(202,259,"First 20 s · 1 s bins",10.5,SUB)
+    for x,c,desc in [(202,P,"8,192 input tokens"),(431,art.GOLD,"512 input tokens")]:
+        box(x,190,13,10,c,1)
+        text(x+21,195,desc,10.5,c,True)
+    text(32,195,"One block per request",10.5,SUB,True)
+    for i,(_,title,unit,_,_) in enumerate(cols):
+        text(449+i*138,234,title,11.5,INK,True)
+        text(449+i*138,259,unit,10,SUB)
+    text(1084,245,"Which is faster?",12,INK,True,"center")
+    for j,(case,name,detail,timing) in enumerate(cases):
+        y=345+j*132
+        line(32,y-66,1168,y-66)
+        text(32,y-27,name,12.5,INK,True)
+        text(32,y,detail,10.5,SUB)
+        text(32,y+25,timing,10.5,SUB)
+        bins=[r for r in arrivals if r["case"]==case]
+        assert len(bins)==20 and sum(int(r["long_inputs"])+int(r["short_inputs"]) for r in bins)==30
+        base=y+30
+        for t in [0,5,10,15,20]:
+            x=202+10.5*t
+            line(x,base-77,x,base,LINE,.7)
+            text(x,base+15,f"{t}s" if t==20 else str(t),9.5,SUB,False,"center")
+        line(202,base,412,base)
+        for r in bins:
+            x=202+float(r["second"])*10.5
+            blocks=[P]*int(r["long_inputs"])+[art.GOLD]*int(r["short_inputs"])
+            for k,c in enumerate(blocks):
+                box(x+1,base-5*(k+1),8.5,4.4,c,.45)
+        if case=="burst":
+            for x in (207,312):
+                text(x,base-85,"15",10,INK,True,"center")
+        else:
+            text(307,base-44,"1–2 requests / s",10.5,SUB,False,"center")
+        for i,(key,_,_,limit,fmt) in enumerate(cols):
+            x=449+138*i
+            for k,l in enumerate(COLORS):
+                v=float(RUN[case,l][key])/(1000 if key=="e2e_p50_ms" else 1)
+                assert 0<=v<=limit
+                yy=y-20+40*k
+                box(x,yy-8,70,16,"#eaf0f4",2)
+                box(x,yy-8,70*v/limit,16,COLORS[l],1)
+                text(x+119,yy,format(v,fmt),11,COLORS[l],True,"right")
+        if case in ("prompt","even"):
+            box(1007,y-39,159,78,PALE[D])
+            text(1086,y-13,"1P3D",13,D,True,"center")
+            text(1086,y+14,"All four metrics",10.5,D,False,"center")
+        elif case=="generation":
+            box(1007,y-44,159,88,PALE[HOST])
+            text(1086,y-23,"Similar finish",11.5,INK,True,"center")
+            text(1086,y+2,"Token 1  ·  1P3D",10.5,D,True,"center")
+            text(1086,y+25,"Token 2  ·  Uniform",10.5,U,True,"center")
+        else:
+            box(1007,y-48,159,56,PALE[U])
+            text(1086,y-32,"Uniform",12,U,True,"center")
+            text(1086,y-9,"Start, token 2, finish",10,U,False,"center")
+            box(1007,y+13,159,35,PALE[D])
+            text(1086,y+30,"1P3D for P99 TPOT",10.5,D,True,"center")
+    line(32,807,1168,807)
+    text(32,833,"Mixed requests alternate 8,192 and 512 input tokens. Both schedules repeat every 10 seconds, averaging 1.5 requests per second.",11,SUB)
+    text(32,861,"Latency bars cover all three minutes. Compare within each column. TTFT, time to token 2 and finish time are medians across requests.",11,SUB)
+    text(32,889,"P99 TPOT measures later gaps. For long replies, median completion times differ by 0.20 s over roughly 14 s.",11,SUB)
+    finish("synthetic")
+
+
+def public_scenarios():
+    cases=[("window45","45–50 min","415 requests"),("window84","84–89 min","431 requests"),
+           ("half","0.5×","600 seconds"),("reference","1×","300 seconds"),
+           ("fast","1.5×","200 seconds"),("fast_repeat","1.5× repeat","Order reversed")]
+    board(965,"4.2     /     PUBLIC TRACE     /     BAILIAN CODER",
+          "At higher load the first token also arrives later on 1P3D",
+          "The first two rows replay different five-minute windows. The last four replay the same 472 requests from minutes 62–67.")
     legend(167)
-    cols=[("ttft_p50_ms","Median TTFT","ms",600 if public else 2400),
-          ("token2_p50_ms","Median token 2","ms since send",800 if public else 2500),
-          ("tpot_p99_ms","P99 TPOT","ms per token",90 if public else 60),
-          ("e2e_p50_ms","Median finish","seconds since send",18 if public else 15)]
+    cols=[("ttft_p50_ms","Median TTFT","ms",600),
+          ("token2_p50_ms","Median token 2","ms since send",800),
+          ("tpot_p99_ms","P99 TPOT","ms per token",90),
+          ("e2e_p50_ms","Median finish","seconds since send",18)]
     text(32,221,"Workload",13,INK,True)
     for i,(_,title,unit,_) in enumerate(cols):
         text(259+232*i,209,title,12,INK,True)
         text(259+232*i,234,unit,10.5,SUB)
     for j,(case,name,detail) in enumerate(cases):
-        y=301+98*j+(40 if public and j>=2 else 0)
-        if public and j==2:
+        y=301+98*j+(40 if j>=2 else 0)
+        if j==2:
             box(32,y-89,1136,37,PALE[HOST],4)
             text(48,y-70,"Minutes 62–67    /    Same requests at three arrival rates, with a second 1.5× run",11.5,INK,True)
         line(32,y-48,1168,y-48)
@@ -285,13 +359,10 @@ def scenarios(public=False):
                 fmt=[".0f",".0f",".1f",".2f"][i]
                 text(x+202,yy,format(v,fmt),11.5,COLORS[l],True,"right")
     line(32,y+49,1168,y+49)
-    if public:
-        note="Each row uses one run per layout. At 1.5× we ran the pair again in reverse order. Both runs include late completions."
-    else:
-        note="Mixed requests alternate 8,192 and 512 input tokens with 576 output tokens. Bursts repeat every ten seconds."
+    note="Each row uses one run per layout. At 1.5× we ran the pair again in reverse order. Both runs include late completions."
     text(32,y+77,note,11,SUB)
     text(32,y+105,"Compare bars within a column. P99 TPOT measures gaps after token 2. All other columns show medians across requests.",11,SUB)
-    finish("public" if public else "synthetic")
+    finish("public")
 
 
 def pressure():
@@ -346,6 +417,6 @@ if __name__=="__main__":
     tails()
     paired_handoff()
     handoffs()
-    scenarios()
-    scenarios(public=True)
+    synthetic()
+    public_scenarios()
     pressure()
