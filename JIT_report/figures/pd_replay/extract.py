@@ -51,8 +51,14 @@ def summary(path, case, arm, req, meta, stats):
                   duration_s=duration, arrivals=len(req), input_s=values(req,"nin").sum()/duration,
                   demand_s=values(req,"nout").sum()/duration, output_s=stats["output_tokens"]/duration,
                   drain_s=stats["drain"], unobserved=stats["unobserved"])
+    # Remove each request's own startup time before aggregating. One-token replies span zero ms.
+    end_to_end = (values(req,"final_s")-values(req,"send_s"))*1000
+    first_to_last = end_to_end-values(req,"ttft")
+    assert len(first_to_last)==len(req) and np.all(first_to_last>=-1e-6)
+    assert np.allclose(first_to_last, [float(r["tpot"] or 0)*(int(r["nout"])-1) for r in req])
     for key, data in [("ttft", values(req,"ttft")), ("first_gap", values(req,"gap")),
-                      ("avg_tpot", values(req,"tpot")), ("e2e", (values(req,"final_s")-values(req,"send_s"))*1000),
+                      ("avg_tpot", values(req,"tpot")), ("e2e", end_to_end),
+                      ("first_to_last", first_to_last),
                       ("token2", np.array([float(r["ttft"])+float(r["gap"]) for r in req if r["gap"]]))]:
         result[key+"_mean_ms"] = data.mean()
         for pct in (50,90,99):

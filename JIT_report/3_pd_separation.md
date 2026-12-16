@@ -399,15 +399,19 @@ Both colors represent **Disaggregate 1P3D**. Green requests found space immediat
 
 We kept both setups fixed. First we controlled prompt length, reply length and arrival timing with synthetic inputs. Then we changed the replay window and arrival rate on the public trace.
 
+**First to last token time** measures how long a reply takes once it starts. We subtract the arrival time of token 1 from the arrival time of the last token for each reply, then take the median. This includes the first gap and excludes TTFT. A one-token reply takes zero seconds by this measure.
+
 ### 4.1 Synthetic workloads
 
 Compare the bottom two rows. Each block in the [first 20 seconds](figures/pd_replay/synthetic_arrivals.csv) represents one scheduled request. Blue means 8,192 input tokens and orange means 512. The two runs have identical prompts, outputs and order. Only the timing changes.
 
-![Mini timelines show 15 requests spread over ten seconds or packed into the first second. 1P3D leads on all four measures with even mixed arrivals. Uniform starts and finishes sooner in bursts, while 1P3D keeps P99 TPOT lower.](figures/pd_replay/synthetic.png)
+![Mini timelines show 15 requests spread over ten seconds or packed into the first second. 1P3D leads on all four measures with even mixed arrivals. In bursts, Uniform delivers tokens 1 and 2 sooner, while 1P3D has lower P99 TPOT and a shorter first to last token time.](figures/pd_replay/synthetic.png)
 
-**Even arrivals favored 1P3D for the mixed workload.** Median TTFT fell from 484 to 351 ms and replies finished 0.39 s sooner at the median. **Bursts favored Uniform for startup and completion.** The single prefill GPU had up to 12 requests waiting, compared with at most three per Uniform GPU. Median TTFT reached 2.33 s on 1P3D versus 0.82 s on Uniform. Yet 1P3D still kept P99 TPOT near 30 ms.
+**Even arrivals favored 1P3D on all four measures.** Median TTFT fell from 484 to 351 ms and median first to last token time fell from 9.52 to 9.22 s.
 
-With long prompts and short replies, 1P3D improved all four measures shown. With short prompts and long replies, it saved just 1.6 ms at P99 while Uniform delivered token 2 about 22 ms sooner. Those two cases change both input and output length, so they cannot isolate either effect alone.
+**Bursts favored Uniform for startup.** The single prefill GPU had up to 12 requests waiting, compared with at most three per Uniform GPU. Median TTFT reached 2.33 s on 1P3D versus 0.82 s on Uniform. Once replies started, 1P3D took **9.19 s** from first to last token versus **9.81 s** on Uniform. That saving did not offset the initial wait. Measured from send, median time to the last token was 11.58 s on 1P3D and 10.62 s on Uniform.
+
+With long prompts and short replies, 1P3D delivered the first two tokens sooner and reduced P99 TPOT. Uniform took about 57 ms less from first to last token. With short prompts and long replies, the two layouts were within 0.25 s over roughly 14 s. Those two cases change both input and output length, so they cannot isolate either effect alone.
 
 ### 4.2 Public trace windows and arrival rates
 
