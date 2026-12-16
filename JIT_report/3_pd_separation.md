@@ -415,13 +415,13 @@ With long prompts and short replies, 1P3D delivered the first two tokens sooner 
 
 ### 4.2 Public trace windows and arrival rates
 
-We replayed two five-minute windows with similar average input demand, around 8,000 tokens/s. Then we took one fixed set of 472 requests and scaled the time between scheduled arrivals. At 1.5× the same five minutes of requests arrive in 200 seconds.
+We replayed two five-minute windows with similar average input demand, around 8,000 tokens/s. Then we scheduled the same 472 requests over 600, 300 and 200 seconds. The [blue timelines](figures/pd_replay/public_arrivals.csv) count scheduled arrivals every 10 seconds on the same axes. The rightmost column shows which layout was faster for each measure.
 
-![Bailian Coder at two natural windows and three arrival rates. 1P3D reduces P99 TPOT throughout. Uniform reaches token 2 sooner in every pair.](figures/pd_replay/public.png)
+![Each row shows the scheduled workload, four latency measures and which layout was faster. In both outlined 1.5× runs, Uniform delivered tokens 1 and 2 sooner and had a shorter first to last token time. 1P3D kept P99 TPOT lower.](figures/pd_replay/public.png)
 
 **The two natural windows gave similar results.** 1P3D lowered P99 TPOT by about 30 ms in both, while Uniform delivered token 2 sooner. These two windows provide little evidence that natural variation in burstiness changed the size of that benefit.
 
-**At 1.5× the first-token advantage also disappeared.** Median TTFT was 535 ms on 1P3D and 394 ms on Uniform. We repeated this pair in reverse launch order and saw the same direction.
+**At 1.5× the first-token advantage also disappeared.** Median TTFT was 535 ms on 1P3D and 394 ms on Uniform. We repeated this pair in reverse launch order and saw the same direction. The two outlined rows also showed long waits between tokens 1 and 2. Section 4.3 examines those waits separately because P99 TPOT only covers gaps after token 2.
 
 ### 4.3 Why the first gap jumps at 1.5×
 

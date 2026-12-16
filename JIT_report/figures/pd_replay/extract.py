@@ -159,6 +159,7 @@ def paired_handoff(split_requests,path):
 if __name__=="__main__":
     earlier=seen_prefix()
     totals,series,quantiles,arrivals=[],[],[],[]
+    public_arrivals=[]
     for case in CASES:
         fingerprints=[]
         for arm in ARMS:
@@ -181,7 +182,16 @@ if __name__=="__main__":
                 assert set(sizes)<={512,8192}
                 arrivals.append(dict(case=case,second=second,long_inputs=sizes.count(8192),
                                      short_inputs=sizes.count(512)))
+        elif case!="main":
+            times=values(req,"trace_s")
+            duration=int(meta["duration"])
+            assert duration%10==0 and np.all((times>=0)&(times<duration))
+            counts=np.bincount((times//10).astype(int),minlength=duration//10)
+            assert counts.sum()==len(req)
+            public_arrivals.extend(dict(case=case,start_s=i*10,requests=count)
+                                   for i,count in enumerate(counts))
     write("synthetic_arrivals",arrivals)
+    write("public_arrivals",public_arrivals)
     write("runs",totals)
     write("replay",series)
     write("quantiles",quantiles)

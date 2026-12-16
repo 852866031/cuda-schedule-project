@@ -243,6 +243,44 @@ def handoffs():
     finish("handoffs")
 
 
+WORKLOAD_METRICS = [
+    ("ttft_p50_ms","↓ TTFT","ms",".0f"),
+    ("token2_p50_ms","↓ Token 2","ms since send",".0f"),
+    ("tpot_p99_ms","↓ P99 TPOT","ms / token",".1f"),
+    ("first_to_last_p50_ms","↓ First to last","token time (s)",".2f"),
+]
+
+
+def workload_header():
+    for i,(_,title,unit,_) in enumerate(WORKLOAD_METRICS):
+        text(449+i*138,234,title,11.5,INK,True)
+        if i==3:
+            text(449+i*138,257,unit,11.5,INK,True)
+        else:
+            text(449+i*138,259,unit,10,SUB)
+    text(1084,245,"Which is faster?",12,INK,True,"center")
+
+
+def workload_bars(case,y,limits):
+    for i,(key,_,_,fmt) in enumerate(WORKLOAD_METRICS):
+        limit=limits[i]
+        x=449+138*i
+        for k,l in enumerate(COLORS):
+            v=float(RUN[case,l][key])/(1000 if key=="first_to_last_p50_ms" else 1)
+            assert 0<=v<=limit
+            yy=y-20+40*k
+            box(x,yy-8,70,16,"#eaf0f4",2)
+            box(x,yy-8,70*v/limit,16,COLORS[l],1)
+            text(x+119,yy,format(v,fmt),11,COLORS[l],True,"right")
+
+
+def workload_outcomes(y,outcomes):
+    for dy,(color,label,metrics) in zip((-28,28),outcomes):
+        box(1007,y+dy-25,159,50,PALE[color])
+        text(1086,y+dy-10,label,11.5,color,True,"center")
+        text(1086,y+dy+10,metrics,10,color,False,"center")
+
+
 def synthetic():
     board(908,"4.1     /     SYNTHETIC WORKLOADS",
           "What if 15 requests arrive in one second instead of ten?",
@@ -254,10 +292,6 @@ def synthetic():
         ("generation","Long replies","512 in · 1,024 out","Even spacing"),
         ("even","Mixed · even","576 tokens out","15 spread over 10 s"),
         ("burst","Mixed · bursts","576 tokens out","15 in 1 s, then 9 s idle")]
-    cols=[("ttft_p50_ms","↓ TTFT","ms",2400,".0f"),
-          ("token2_p50_ms","↓ Token 2","ms since send",2500,".0f"),
-          ("tpot_p99_ms","↓ P99 TPOT","ms / token",60,".1f"),
-          ("first_to_last_p50_ms","↓ First to last","token time (s)",15,".2f")]
     text(32,245,"Workload",12,INK,True)
     text(202,234,"Scheduled arrivals",12,INK,True)
     text(202,259,"First 20 s · 1 s bins",10.5,SUB)
@@ -265,13 +299,7 @@ def synthetic():
         box(x,190,13,10,c,1)
         text(x+21,195,desc,10.5,c,True)
     text(32,195,"One block per request",10.5,SUB,True)
-    for i,(_,title,unit,_,_) in enumerate(cols):
-        text(449+i*138,234,title,11.5,INK,True)
-        if i==3:
-            text(449+i*138,257,unit,11.5,INK,True)
-        else:
-            text(449+i*138,259,unit,10,SUB)
-    text(1084,245,"Which is faster?",12,INK,True,"center")
+    workload_header()
     for j,(case,name,detail,timing) in enumerate(cases):
         y=345+j*132
         line(32,y-66,1168,y-66)
@@ -296,15 +324,7 @@ def synthetic():
                 text(x,base-85,"15",10,INK,True,"center")
         else:
             text(307,base-44,"1–2 requests / s",10.5,SUB,False,"center")
-        for i,(key,_,_,limit,fmt) in enumerate(cols):
-            x=449+138*i
-            for k,l in enumerate(COLORS):
-                v=float(RUN[case,l][key])/(1000 if key=="first_to_last_p50_ms" else 1)
-                assert 0<=v<=limit
-                yy=y-20+40*k
-                box(x,yy-8,70,16,"#eaf0f4",2)
-                box(x,yy-8,70*v/limit,16,COLORS[l],1)
-                text(x+119,yy,format(v,fmt),11,COLORS[l],True,"right")
+        workload_bars(case,y,(2400,2500,60,15))
         if case=="even":
             box(1007,y-39,159,78,PALE[D])
             text(1086,y-13,"1P3D",13,D,True,"center")
@@ -318,10 +338,7 @@ def synthetic():
             outcomes = ([(D,"1P3D","TTFT, token 2, P99"),(U,"Uniform","First to last")]
                         if case=="prompt" else
                         [(U,"Uniform","TTFT and token 2"),(D,"1P3D","P99 and first to last")])
-            for dy,(color,label,metrics) in zip((-28,28),outcomes):
-                box(1007,y+dy-25,159,50,PALE[color])
-                text(1086,y+dy-10,label,11.5,color,True,"center")
-                text(1086,y+dy+10,metrics,10,color,False,"center")
+            workload_outcomes(y,outcomes)
     line(32,807,1168,807)
     text(32,833,"Mixed requests alternate 8,192 and 512 input tokens. Both schedules repeat every 10 seconds, averaging 1.5 requests per second.",11,SUB)
     text(32,861,"First to last token time includes the gap between tokens 1 and 2 and excludes TTFT. For long replies, the difference is 0.25 s over about 14 s.",11,SUB)
@@ -330,43 +347,67 @@ def synthetic():
 
 
 def public_scenarios():
-    cases=[("window45","45–50 min","415 requests"),("window84","84–89 min","431 requests"),
-           ("half","0.5×","600 seconds"),("reference","1×","300 seconds"),
-           ("fast","1.5×","200 seconds"),("fast_repeat","1.5× repeat","Order reversed")]
-    board(965,"4.2     /     PUBLIC TRACE     /     BAILIAN CODER",
-          "At higher load the first token also arrives later on 1P3D",
-          "The first two rows replay different five-minute windows. The last four replay the same 472 requests from minutes 62–67.")
-    legend(167)
-    cols=[("ttft_p50_ms","Median TTFT","ms",600),
-          ("token2_p50_ms","Median token 2","ms since send",800),
-          ("tpot_p99_ms","P99 TPOT","ms per token",90),
-          ("first_to_last_p50_ms","First to last token time","median, seconds",18)]
-    text(32,221,"Workload",13,INK,True)
-    for i,(_,title,unit,_) in enumerate(cols):
-        text(259+232*i,209,title,12,INK,True)
-        text(259+232*i,234,unit,10.5,SUB)
-    for j,(case,name,detail) in enumerate(cases):
-        y=301+98*j+(40 if j>=2 else 0)
+    cases=[("window45","45–50 min"),("window84","84–89 min"),
+           ("half","0.5×"),("reference","1×"),("fast","1.5×"),("fast_repeat","1.5× repeat")]
+    board(1230,"4.2     /     PUBLIC TRACE     /     BAILIAN CODER",
+          "At 1.5×, Uniform delivers tokens 1 and 2 sooner",
+          "1P3D keeps P99 TPOT lower in all six comparisons. Its first token arrives sooner in the first four rows.")
+    legend(168,"↓   Lower is better for all four latency measures")
+    arrivals=read("public_arrivals")
+    box(32,190,13,10,P,1)
+    text(53,195,"Scheduled requests per 10 seconds",10.5,P,True)
+    text(340,195,"All timelines use the same axes. Blank space after the bars falls outside the replay window.",10.5,SUB)
+    text(32,245,"Workload",12,INK,True)
+    text(202,234,"Scheduled arrivals",12,INK,True)
+    text(202,259,"Requests / 10 s",10.5,SUB)
+    workload_header()
+    for j,(case,name) in enumerate(cases):
+        y=345+j*132+(44 if j>=2 else 0)
         if j==2:
-            box(32,y-89,1136,37,PALE[HOST],4)
-            text(48,y-70,"Minutes 62–67    /    Same requests at three arrival rates, with a second 1.5× run",11.5,INK,True)
-        line(32,y-48,1168,y-48)
-        text(32,y-13,name,13,INK,True)
-        text(32,y+15,detail,11,SUB)
-        for i,(key,_,_,limit) in enumerate(cols):
-            x=259+i*232
-            for k,l in enumerate(COLORS):
-                v=float(RUN[case,l][key])/(1000 if key=="first_to_last_p50_ms" else 1)
-                assert 0<=v<=limit
-                yy=y-16+32*k
-                box(x,yy-8,140,16,"#edf3f6",2)
-                box(x,yy-8,140*v/limit,16,COLORS[l],2)
-                fmt=[".0f",".0f",".1f",".2f"][i]
-                text(x+202,yy,format(v,fmt),11.5,COLORS[l],True,"right")
-    line(32,y+49,1168,y+49)
-    note="Each row uses one run per layout. At 1.5× we ran the pair again in reverse order. Both runs include late completions."
-    text(32,y+77,note,11,SUB)
-    text(32,y+105,"P99 TPOT measures gaps after token 2. First to last token time includes the first gap and excludes TTFT. Other than P99, bars show medians.",11,SUB)
+            box(32,y-108,1136,40,PALE[HOST],4)
+            text(48,y-88,"Minutes 62–67    /    The same 472 requests at three arrival rates. We repeated 1.5× in reverse launch order.",11.5,INK,True)
+        if j==4:
+            art.ax.add_patch(art.FancyBboxPatch((19,y-66),1162,264,
+                boxstyle="round,pad=0,rounding_size=12",facecolor="none",edgecolor=OLD,linewidth=1.8))
+        else:
+            line(32,y-66,1168,y-66)
+        run=RUN[case,SPLIT]
+        duration=int(run["duration_s"])
+        n=int(run["arrivals"])
+        text(32,y-26,name,12.5,INK,True)
+        text(32,y,f"{n} in {duration} s",10.5,SUB)
+        text(32,y+24,f"{n/duration:.2f} requests / s",10.5,SUB)
+        bins=[r for r in arrivals if r["case"]==case]
+        assert [int(r["start_s"]) for r in bins]==list(range(0,duration,10))
+        assert sum(int(r["requests"]) for r in bins)==n
+        base=y+32
+        for t in (0,200,400,600):
+            x=214+t/3
+            line(x,base-80,x,base,LINE,.7)
+            text(x,base+16,f"{t}s" if t==600 else str(t),9.5,SUB,False,"center")
+        for v in (0,16,32):
+            line(214,base-2.5*v,414,base-2.5*v,LINE,.7)
+            text(206,base-2.5*v,str(v),9.5,SUB,False,"right")
+        for r in bins:
+            h=2.5*int(r["requests"])
+            assert 0<=h<=80
+            art.ax.add_patch(art.Rectangle((214+int(r["start_s"])/3,base-h),2.8,h,color=P,lw=0))
+        workload_bars(case,y,(600,800,90,18))
+        if case in ("fast","fast_repeat"):
+            outcomes=[(U,"Uniform","TTFT, token 2, duration"),(D,"1P3D","P99 TPOT")]
+        elif case=="window45":
+            box(1007,y-49,159,98,PALE[HOST])
+            text(1086,y-27,"Similar duration",11.5,INK,True,"center")
+            text(1086,y,"Uniform · Token 2",10.5,U,True,"center")
+            text(1086,y+27,"1P3D · TTFT and P99",10.5,D,True,"center")
+            continue
+        else:
+            outcomes=[(U,"Uniform","Token 2 and duration"),(D,"1P3D","TTFT and P99 TPOT")]
+        workload_outcomes(y,outcomes)
+    gaps=[float(RUN[c,SPLIT]["first_gap_p99_ms"])/1000 for c in ("fast","fast_repeat")]
+    text(32,1143,f"See 4.3    /    In the two outlined runs, the P99 gap from token 1 to token 2 reached {gaps[0]:.1f} s and {gaps[1]:.1f} s on 1P3D.",11.5,OLD,True)
+    text(32,1177,"Duration means first to last token time. In the first row it was similar on both layouts, differing by just 0.04 s.",11,SUB)
+    text(32,1206,"P99 TPOT measures gaps after token 2. The other three measures are medians across requests, including late completions.",11,SUB)
     finish("public")
 
 
