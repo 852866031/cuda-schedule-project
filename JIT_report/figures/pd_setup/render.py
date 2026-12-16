@@ -138,26 +138,49 @@ def storage():
     finish("storage")
 
 def handoff():
-    board(586,"1.1     /     FULL CACHE DELIVERY",
-          "The new request waits for the last page",
-          "Example with 4,138 input tokens. The source stays valid while the destination allocates space and copies the cache.")
-    for x,label,c in [(32,"PREFILL GPU",P),(455,"TRANSFER WORKER",HOST),(879,"DECODE GPU",D)]:
-        text(x,176,label,11,c,True)
-    node(32,206,288,97,"Hold 259 source pages","Keep the final 10 valid positions",P)
-    node(455,206,288,97,"Match the two page lists","Check prompt identity and length",HOST)
-    node(879,206,288,97,"Reserve 259 pages","Keep the request off compute",D)
-    flow(329,445,253,P)
-    flow(870,753,253,D)
-    ax.annotate("",xy=(599,355),xytext=(599,309),arrowprops=dict(arrowstyle="-|>",lw=1.55,color=HOST,mutation_scale=14))
-    node(455,362,288,97,"Copy all 36 layers","Confirm completion on decode",HOST)
-    node(32,362,288,97,"Release source references","After acknowledgment",P)
-    node(879,362,288,97,"Admit the new request","Process token 1 to emit token 2",D)
-    flow(445,329,410,P)
-    flow(753,870,410,D)
-    line(32,495,1168,495)
-    text(32,537,"Other replies",13,D,True)
-    text(222,537,"Decode keeps generating during the asynchronous copy. Only the incoming request waits.",12,INK)
+    board(754,"1.1     /     FULL CACHE DELIVERY",
+          "How all 4,138 prompt tokens reach decode",
+          "The original host store left out the last 42 tokens. The new path copies the GPU pages containing them too.")
+
+    def step(y,n,label,sub):
+        box(32,y,36,36,INK,18)
+        text(50,y+18,str(n),13,"white",True,"center")
+        text(85,y+17,label,15,INK,True)
+        text(85,y+49,sub,11.5,SUB)
+
+    def pages(y):
+        box(377,y,408,51,P,6)
+        text(581,y+25,"KV for the first 4,096 tokens",14,"white",True,"center")
+        text(813,y+25,"+",18,INK,True,"center")
+        for i,n in enumerate([16,16,10]):
+            x=841+i*111
+            box(x,y,105,51,PALE[OLD],5)
+            box(x,y,105*n/16,51,OLD,5)
+            text(x+52.5*n/16,y+25,str(n),14,"white",True,"center")
+        text(581,y+75,"256 full GPU pages",11.5,P,True,"center")
+        text(1004,y+75,"3 more pages for the last 42 tokens",11.5,OLD,True,"center")
+
+    step(185,1,"Prefill GPU","Returns output token 1")
+    pages(176)
+    line(32,288,1168,288)
+    step(338,2,"Async NVLink","Copy all 259 pages")
+    for x,c in [(581,P),(1004,OLD)]:
+        ax.annotate("",xy=(x,414),xytext=(x,303),
+                    arrowprops=dict(arrowstyle="-|>",lw=3,color=c,mutation_scale=20))
+    text(793,339,"New request waits",13,INK,True,"center")
+    text(793,378,"Other replies keep streaming",12,D,True,"center")
+    line(32,429,1168,429)
+    step(473,3,"Decode GPU","Starts after copy completes")
+    pages(464)
+    line(32,584,1168,584)
+    box(32,607,1136,80,PALE[D])
+    text(55,647,"0 prompt tokens recomputed",15,D,True)
+    text(470,647,"Full prompt KV  +  output token 1",13,INK,True)
+    flow(828,912,647,D)
+    text(948,647,"Output token 2",14,D,True)
+    text(32,722,"Orange shows valid positions in the last three pages. The final page has 10 valid positions and 6 unused slots.",11,SUB)
     finish("handoff")
+
 
 def coverage():
     board(653,"1.1     /     BEFORE AND AFTER THE FIX",
@@ -244,32 +267,52 @@ def paths():
     finish("paths")
 
 def transfer():
-    board(775,"1.2     /     TRANSFER UNDER LOAD",
-          "Pausing decode helps the new reply at a cost to ongoing replies",
-          "GPU 0 reads one fresh prompt. GPU 3 continues eight replies. Five trials per cell, median shown. Shorter is better.")
-    xcols=[328,615,902]
+    board(892,"1.2     /     TRANSFER UNDER LOAD",
+          "We chose Async NVLink to keep existing replies moving",
+          "Paused NVLink gave the new user the shortest first gap at all three input sizes. It also caused the longest pauses.")
+    box(32,156,1136,86,PALE[D])
+    text(53,182,"SELECTED",10,D,True)
+    text(53,214,"Async NVLink",16,D,True)
+    r8192={r["mode"]:r for r in rows("transfer",series="Paged kernel",input_tokens=8192)}
+    def delta(key,first,second):
+        return float(r8192[first][key])-float(r8192[second][key])
+    text(297,182,"At 8,192 tokens, compared with Paused NVLink",11.5,SUB,True)
+    text(297,214,f"Peak pause is {delta('peak_pause_ms','Paused NVLink','Async NVLink'):.1f} ms shorter",14,D,True)
+    text(741,214,f"New user waits {delta('first_gap_ms','Async NVLink','Paused NVLink'):.1f} ms longer",14,INK,True)
+    xcols=[362,632,902]
     for x,label,sub in zip(xcols,["KV copy (ms)","First gap (ms)","Peak pause (ms)"],
                            ["Time on the copy stream","New reply, token 1 to 2","Eight ongoing replies"]):
-        text(x,178,label,14,INK,True)
-        text(x,205,sub,11,SUB)
-    text(32,178,"Input",14,INK,True)
-    text(121,178,"Method",14,INK,True)
-    text(32,205,"Tokens",11,SUB)
-    text(121,205,"Full KV transfer",11,SUB)
+        text(x,280,label,14,INK,True)
+        text(x,307,sub,11,SUB)
+    text(32,280,"Input",14,INK,True)
+    text(127,280,"Method",14,INK,True)
+    text(32,307,"Tokens",11,SUB)
+    text(127,307,"Full KV transfer",11,SUB)
     for j,n in enumerate([4138,8192,16384]):
-        y=257+151*j
+        y=356+151*j
         text(32,y+42,f"{n:,}",14,INK,True)
-        for i,(r,c) in enumerate(zip(rows("transfer",series="Paged kernel",input_tokens=n),[HOST,D,OLD])):
+        data=rows("transfer",series="Paged kernel",input_tokens=n)
+        for i,r in enumerate(data):
             yy=y+i*42
-            text(121,yy,r["mode"],12,c,True)
+            selected=r["mode"]=="Async NVLink"
+            c={"Async NVLink":D,"Host":HOST,"Paused NVLink":OLD}[r["mode"]]
+            if selected:
+                box(114,yy-20,1054,40,PALE[D],5)
+                box(257,yy-12,84,24,D,4)
+                text(299,yy,"SELECTED",9,"white",True,"center")
+            text(127,yy,r["mode"],12,c,True)
             for x,k,m in zip(xcols,["copy_ms","first_gap_ms","peak_pause_ms"],[430,560,38]):
                 v=float(r[k])
-                box(x,yy-8,180,16,"#eff3f6",2)
-                box(x,yy-8,max(1.5,180*v/m),16,c,1)
-                text(x+256,yy,f"{v:.2f}" if k=="copy_ms" else f"{v:.1f}",12,c,True,"right")
+                box(x,yy-8,146,16,"#e7edf2" if not selected else "#c9e7df",2)
+                box(x,yy-8,max(1.5,146*v/m),16,c,1)
+                if v==min(vals(data,k)):
+                    ax.scatter(x+165,yy,marker="D",s=29,c=INK,zorder=3)
+                text(x+251,yy,f"{v:.2f}" if k=="copy_ms" else f"{v:.1f}",12,c,True,"right")
         line(32,y+117,1168,y+117)
-    text(32,708,"Each trial uses the median of eight streams’ longest gaps, measured from 200 ms before token 1 to 1 s after it.",11,SUB)
-    text(32,742,"Each column has its own scale. The first gap includes copy time. The host copy includes both legs. NVLink uses one paged kernel.",11,SUB)
+    ax.scatter(40,808,marker="D",s=29,c=INK)
+    text(60,808,"Lowest median for that input size and metric",11,INK,True)
+    text(1168,808,"Five trials per cell. Compare bar lengths within each column.",11,SUB,False,"right")
+    text(32,851,"Peak pause is the median of eight replies’ longest gaps from 200 ms before the new reply’s first token to 1 s after it.",11,SUB)
     finish("transfer")
 
 

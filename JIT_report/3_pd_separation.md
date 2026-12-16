@@ -57,7 +57,7 @@ In the [first 30-minute 1P3D replay](figures/pd_setup/cache_audit.csv), only **4
 
 **What we changed.** We kept LMCache for prefix reuse and added a direct handoff for the current request. Prefill holds its source pages until the transfer is acknowledged. Decode reserves destination pages but keeps the new request out of its compute batch until the device confirms completion.
 
-![Source and destination page lists, transfer completion and admission of the new request](figures/pd_setup/handoff.png)
+![Prefill sends all 259 pages over NVLink, including the last 42 tokens. Only the new request waits for completion.](figures/pd_setup/handoff.png)
 
 For 4,138 tokens we copy 259 physical pages. The last page carries ten valid positions. Decode counts all 4,138 prompt positions as cached and processes only token 1 to produce token 2. That first decode step is ordinary generation.
 
@@ -122,11 +122,13 @@ GPU 3 runs eight replies of 320 tokens each. Once all eight reach token 40, GPU 
 | **First gap (ms)** | The new user's wait from token 1 to token 2, including the copy, dispatch, scheduling and generation |
 | **Peak pause (ms)** | The longest gap in each existing reply around the transfer, summarized by the median across eight replies |
 
-![Median KV copy time, new reply first gap and existing reply peak pause in milliseconds](figures/pd_setup/transfer.png)
+**We chose Async NVLink.** At all three input sizes it delivered token 2 sooner than host staging and kept peak pauses shorter than pausing decode. The green rows show our choice. A diamond marks the lowest median for each metric and input size.
+
+![Async NVLink is selected. Paused NVLink gives the new user the shortest first gap but causes the longest pauses for existing replies.](figures/pd_setup/transfer.png)
 
 At **8,192 input tokens**, asynchronous NVLink reduced the first gap from **325.4 to 95.7 ms** compared with host staging. The existing replies' typical peak pause stayed near 20 ms. Pausing decode saved the new user another 5.9 ms, but the peak pause for existing users rose from **19.9 to 32.5 ms**.
 
-**We chose asynchronous NVLink with one paged copy kernel.** At the same input length, replacing batched memory copies with one kernel across all 36 layers reduced median asynchronous copy time from 23.56 to 4.99 ms. The two [45-trial series](figures/pd_setup/transfer.csv) used different launches, so page fragmentation could also differ. Each series passed nine output checks against a fresh Uniform run.
+**Why use one paged copy kernel?** At the same input length, replacing batched memory copies with one kernel across all 36 layers reduced median asynchronous copy time from 23.56 to 4.99 ms. The two [45-trial series](figures/pd_setup/transfer.csv) used different launches, so page fragmentation could also differ. Each series passed nine output checks against a fresh Uniform run.
 
 #### 1.3 Choose where each request runs
 
