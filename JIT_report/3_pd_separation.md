@@ -24,17 +24,23 @@ In **Uniform**, each GPU handles both stages. In **Disaggregate 1P3D**, one GPU 
 
 ## Why disaggregate prefill and decode?
 
+### How chunked prefill shares a batch with decode
+
+GPU 3 is generating eight replies when request 9 arrives with **8,192 fresh input tokens**. In Uniform, **chunked prefill** splits that prompt into smaller pieces. The scheduler puts one piece in the same batch as the eight ongoing requests.
+
+![Each batch contains eight decode tokens and one chunk from request 9. Four chunks of 2,040 tokens and a final chunk of 32 cover the prompt.](figures/pd_setup/mixed_batch.png)
+
+Each column shows one [measured scheduling step](figures/pd_setup/prefill_steps.csv). Requests 1–8 each advance one token per step, but they have to wait for the whole batch to finish. Request 9 gets its first token after all five chunks.
+
 ### One new prompt can interrupt eight replies
 
-Eight users are already getting one token per step from GPU 3. We send a ninth request with **8,192 fresh input tokens** to that same GPU. In Uniform, the scheduler can put part of the new prompt into the same step as the eight decode tokens. Everyone waits for that longer step to finish.
+![Nine requests on one clock. The first eight pause together for 180 ms. Request 9 starts prefill scheduling at 35.4 ms and receives token 1 at 714.6 ms.](figures/pd_setup/stream_pause.png)
 
-![Measured token arrivals for eight replies on GPU 3. After the new prompt arrives, the same 180 ms gap appears in every row.](figures/pd_setup/stream_pause.png)
+Read the bottom row first. Request 9 arrives at **0 ms**. Its first prefill step is scheduled at **35.4 ms**, and the client receives token 1 at **714.6 ms**. In the eight rows above, tokens initially arrive about **13 ms** apart. While request 9 is in prefill, all eight replies pause together for about **180 ms**. [Client timestamps for all nine requests](figures/pd_setup/token_arrivals.csv)
 
-Read one row from left to right. Before the arrival, tokens come about **13 ms** apart. During prefill, all eight users see a pause of about **180 ms** at the same time. The [client timestamps](figures/pd_setup/token_arrivals.csv) show one trial with a budget of 2,048 tokens per step.
+### Smaller chunks shorten each interruption
 
-### Chunked prefill shortens each interruption
-
-Uniform can split the prompt across more steps. The budget covers **all tokens in a step**. With eight decode tokens, a 512-token budget leaves 504 positions for the new prompt. Each time a chunk finishes, the eight replies advance by one token each.
+Reducing the step budget from 2,048 to 512 leaves 504 positions for the new prompt after the eight decode tokens. The batch now processes less input before the next decode tokens can arrive.
 
 ![The same prompt takes five mixed steps at a budget of 2,048 and seventeen at 512. Each box shows the number of prompt tokens processed in that step.](figures/pd_setup/chunking.png)
 
@@ -44,7 +50,9 @@ Across three trials, the typical longest pause fell from **179.9 to 53.6 ms**. T
 
 Now the new prompt goes to a different GPU. GPU 3 keeps generating the eight replies while the prefill GPU reads the input and sends the full KV cache asynchronously. The new request joins decode only when the cache is ready. GPU 3 never has to process the prompt itself.
 
-![Peak pauses across prompt sizes for both Uniform budgets and both Disaggregate layouts. The table compares the new user’s first two tokens at 8,192 input tokens.](figures/pd_setup/isolation.png)
+![Four grouped bar charts compare the eight replies’ peak pause and request 9’s TTFT, first gap and total time to the second token across prompt lengths.](figures/pd_setup/isolation.png)
+
+Read down one prompt length. The top chart follows requests 1–8. The other three follow request 9. **Total time to the second token** runs from sending the request to receiving token 2. It includes both TTFT and the first gap.
 
 **For the eight existing users**, the 1P3D peak pause was **14.1 ms** with no new prompt and **18.6 ms** with 8,192 input tokens. Even Uniform 512 reached **53.6 ms**.
 

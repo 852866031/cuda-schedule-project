@@ -119,25 +119,65 @@ def slo_metrics():
     finish("slo_metrics")
 
 
+def mixed_batch():
+    board(516,"WHY DISAGGREGATE?     /     UNIFORM     /     GPU 3",
+          "How chunked prefill fits a new prompt into a running batch",
+          "The scheduler splits the new prompt into chunks. Each step combines one chunk with eight ongoing replies.")
+    steps=rows("prefill_steps")
+    budget=int(steps[0]["layout"].split()[-1])
+    total=int(steps[0]["prompt_tokens"])
+    decode=int(steps[0]["decode_tokens"])
+    assert len(steps)==5 and sum(int(r["prefill_tokens"]) for r in steps)==total
+    box(32,155,307,50,PALE[P])
+    text(185,180,f"Prompt size   {total:,} tokens",14,P,True,"center")
+    box(349,155,819,50,PALE[HOST])
+    text(758,180,f"{budget:,} tokens per step   −   {decode} decode tokens   =   up to {budget-decode:,} prompt tokens per chunk",14,INK,True,"center")
+    text(32,277,"Requests 1–8",13,D,True)
+    text(32,302,"Decode",11,SUB)
+    text(32,361,"Request 9",13,P,True)
+    text(32,386,"Prefill",11,SUB)
+    text(32,433,"New reply",12,INK,True)
+    for i,step in enumerate(steps):
+        x=205+194*i
+        n=int(step["prefill_tokens"])
+        assert int(step["decode_tokens"])==decode and int(step["batch_requests"])==9
+        text(x+91,235,f"Step {i+1}",12,INK,True,"center")
+        box(x,258,182,56,PALE[D],6)
+        for j in range(decode):
+            box(x+12+j*20,269,17,15,D,2)
+        text(x+91,299,"1 token each",10.5,D,True,"center")
+        text(x+91,329,"+",15,SUB,True,"center")
+        box(x,344,182,57,PALE[P],6)
+        text(x+91,360,f"Chunk {i+1}",10.5,P,False,"center")
+        text(x+91,383,f"{n:,} tokens",12,P,True,"center")
+        text(x+91,433,"Token 1" if i==4 else "Waiting",12,P if i==4 else SUB,i==4,"center")
+    line(32,460,1168,460)
+    full,tail=divmod(total,budget-decode)
+    text(32,488,f"{total:,} input tokens = {full} × {budget-decode:,} + {tail}",13,P,True)
+    text(1168,488,"Each column is one batch. Request 9 gets its first token after the last chunk.",12,SUB,False,"right")
+    finish("mixed_batch")
+
+
 def stream_pause():
-    board(608,"WHY DISAGGREGATE?     /     UNIFORM     /     2,048 TOKENS PER STEP",
+    board(747,"WHY DISAGGREGATE?     /     UNIFORM     /     2,048 TOKENS PER STEP",
           "One new prompt makes eight replies pause together",
-          "Each green mark is a token received by one user. Blank space between marks is time spent waiting.")
+          "Each green mark is a token the client received. The eight requests already in the batch share GPU 3 with request 9.")
     arrivals=rows("token_arrivals")
+    steps=rows("prefill_steps")
     def xpos(ms):
-        return 145+(ms+200)*.82
-    # The workload and all eight client streams share the same clock.
+        return 160+(ms+200)*.8
     text(32,178,"Workload",12,INK,True)
-    line(145,178,xpos(0),178,LINE,2)
-    line(682,178,1129,178,LINE,2)
-    text(227,162,"8 replies streaming",10,SUB,False,"center")
+    line(160,178,xpos(0),178,LINE,2)
+    line(701,178,1120,178,LINE,2)
+    text(240,162,"8 replies streaming",10,SUB,False,"center")
     ax.scatter(xpos(0),178,marker="D",s=54,color=OLD)
-    text(xpos(0)+18,176,"New request arrives with 8,192 input tokens",12,OLD,True)
+    text(xpos(0)+18,176,"Request 9 arrives with 8,192 input tokens",12,OLD,True)
     for tick in range(-200,1001,200):
         x=xpos(tick)
-        line(x,202,x,499,LINE)
-        text(x,517,f"{tick:,}",11,SUB,False,"center")
-    ax.plot([xpos(0)]*2,[185,500],color=OLD,lw=1.3,ls="--",zorder=1)
+        line(x,202,x,618,LINE)
+        text(x,638,f"{tick:,}",11,SUB,False,"center")
+    ax.plot([xpos(0)]*2,[185,618],color=OLD,lw=1.3,ls="--",zorder=1)
+    text(32,215,"Decode batch",12,D,True)
     for j in range(8):
         y=249+33*j
         ts=vals([r for r in arrivals if int(r["reply"])==j+1],"relative_ms")
@@ -148,12 +188,28 @@ def stream_pause():
             ax.annotate("",xy=(left,230),xytext=(right,230),
                         arrowprops=dict(arrowstyle="<->",lw=1.2,color=OLD,shrinkA=0,shrinkB=0))
         box(left,y-13,right-left,26,PALE[OLD],0)
-        text(32,y,f"Reply {j+1}",11,INK,True)
-        line(145,y,1129,y,"#edf2f5")
+        text(32,y,f"Request {j+1}",11,INK,True)
+        line(160,y,1120,y,"#edf2f5")
         ax.vlines(xpos(ts),y-10,y+10,color=D,lw=1.9,zorder=3)
-    text(637,548,"Milliseconds relative to the new request",12,SUB,False,"center")
-    line(32,568,1168,568)
-    text(32,589,"GPU 3   ·   Qwen3-8B   ·   Trial 3 of 3. Shading marks the longest gap in each reply. The view ends one second after arrival.",11,SUB)
+
+    # The first mixed schedule and first client receipt bound the interval.
+    # Subsequent schedules can overlap in-flight work, so they are not GPU boundaries.
+    start=float(steps[0]["schedule_start_ms"])
+    ts=vals([r for r in arrivals if r["reply"]=="9"],"relative_ms")
+    left,right=xpos(start),xpos(ts[0])
+    line(32,509,1168,509)
+    text(32,545,"New request",12,P,True)
+    text(32,581,"Request 9",11,INK,True)
+    box(left,565,right-left,32,PALE[P],3)
+    ax.vlines(left,554,601,color=P,lw=2)
+    text(left+8,540,f"First prefill step scheduled   +{start:.1f} ms",11,P,True)
+    text((left+right)/2,581,f"Waiting for token 1   ·   {len(steps)} prefill chunks",12,P,True,"center")
+    ax.vlines(xpos(ts),568,594,color=D,lw=2.3,zorder=3)
+    ax.vlines(right,554,568,color=D,lw=1.5)
+    text(right,540,f"Token 1 received   +{ts[0]:.1f} ms",11,D,True,"center")
+    text(640,668,"Milliseconds relative to the arrival of request 9",12,SUB,False,"center")
+    line(32,686,1168,686)
+    text(32,713,"GPU 3   ·   Qwen3-8B   ·   Trial 3 of 3. Orange marks the longest pause. Blue spans the first prefill scheduling decision to token 1.",11,SUB)
     finish("stream_pause")
 
 
@@ -192,44 +248,48 @@ def chunking():
 
 
 def isolation():
-    board(768,"WHY DISAGGREGATE?     /     FIXED GPU PLACEMENT",
+    board(1360,"WHY DISAGGREGATE?     /     FIXED GPU PLACEMENT",
           "Moving prefill off GPU 3 keeps the eight replies flowing",
           "GPU 3 generates all eight replies. Uniform reads the new prompt on GPU 3. Both Disaggregate layouts read it on another GPU.")
     layouts=[("Uniform 2048","Uniform 2,048",P),("Uniform 512","Uniform 512",U),
              ("1P3D","Disaggregate 1P3D",D),("2P2D","Disaggregate 2P2D",GOLD)]
-    text(32,170,"Peak pause in ongoing replies (ms)",14,INK,True)
-    text(1168,170,"Shorter is better",11,SUB,False,"right")
+    for x,(_,name,c) in zip([118,354,580,861],layouts):
+        box(x,162,19,12,c,2)
+        text(x+28,168,name,11,c,True)
     sizes=[0,512,2048,4096,8192,16384]
-    for tick in range(0,251,50):
-        y=425-.81*tick
-        text(86,y,str(tick),10,SUB,False,"right")
-        line(96,y,1168,y)
-    for i,n in enumerate(sizes):
-        center=185+i*178
-        text(center,448,f"{n:,}" if n else "No arrival",11,INK,True,"center")
-        for j,(layout,_,c) in enumerate(layouts):
-            value=interference_median(layout,n,"peak_ms")
-            x=center+(j-1.5)*34
-            box(x-14,425-.81*value,28,.81*value,c,1)
-            text(x,413-.81*value,f"{value:.0f}",9,c,True,"center")
-    text(632,476,"New prompt length (input tokens)",11,SUB,False,"center")
-    for j,(_,name,c) in enumerate(layouts):
-        x=[118,354,580,861][j]
-        box(x,196,19,12,c,2)
-        text(x+28,202,name,11,c,True)
-    line(32,500,1168,500)
-    text(32,531,"At 8,192 input tokens",13,INK,True)
-    for x,label in [(452,"Peak pause"),(650,"New user’s TTFT"),(850,"Token 1 to 2"),(1080,"Send to token 2")]:
-        text(x,531,label,12,INK,True,"center")
-    for j,(layout,name,c) in enumerate(layouts):
-        y=571+j*35
-        box(32,y-7,19,14,c,2)
-        text(64,y,name,12,c,True)
-        for x,key in zip([452,650,850,1080],["peak_ms","ttft_ms","first_gap_ms","time_to_token_2_ms"]):
-            value=interference_median(layout,8192,key)
-            text(x,y,f"{value:.1f} ms",12,INK,True,"center")
-    line(32,707,1168,707)
-    text(32,736,"Peak pause uses the longest gap per reply in two seconds, then the median across eight replies. Each result is the median of three trials.",11,SUB)
+    panels=[
+        ("peak_ms","Requests 1–8    /    Peak pause (ms)","Longest gap in each ongoing reply",250,50),
+        ("ttft_ms","Request 9    /    Time to first token (ms)","From sending the request to receiving token 1",2000,500),
+        ("first_gap_ms","Request 9    /    First gap (ms)","From receiving token 1 to receiving token 2",120,30),
+        ("time_to_token_2_ms","Request 9    /    Total time to second token (ms)","From sending the request to receiving token 2    ·    TTFT + first gap",2000,500)]
+    for row,(key,title,desc,limit,step) in enumerate(panels):
+        top=216+264*row
+        base=top+195
+        text(32,top,title,14,INK,True)
+        text(1168,top,desc,11,SUB,False,"right")
+        for tick in range(0,limit+1,step):
+            y=base-148*tick/limit
+            text(86,y,f"{tick:,}",10,SUB,False,"right")
+            line(96,y,1168,y)
+        for i,n in enumerate(sizes):
+            center=185+i*178
+            if not n and row:
+                box(center-67,base-86,134,24,"white",3)
+                text(center,base-74,"No new request",10,SUB,False,"center")
+                continue
+            text(center,base+21,f"{n:,}" if n else "No arrival",11,INK,True,"center")
+            for j,(layout,_,c) in enumerate(layouts):
+                value=interference_median(layout,n,key)
+                h=148*value/limit
+                x=center+(j-1.5)*38
+                box(x-15,base-h,30,h,c,1)
+                label=f"{value:.1f}" if value<1000 else f"{value:.0f}"
+                text(x,base-h-11,label,9,c,True,"center")
+        if row<3:line(32,base+39,1168,base+39)
+    text(632,1252,"New prompt length (input tokens)   ·   Lower bars mean shorter waits",12,SUB,False,"center")
+    line(32,1278,1168,1278)
+    text(32,1301,"Peak pause uses the median across eight replies over two seconds. Each bar shows the median of three trials.",11,SUB)
+    text(32,1331,"We add TTFT and the first gap within each trial. The median total can differ from the sum of the two medians.",11,SUB)
     finish("isolation")
 
 
@@ -726,6 +786,7 @@ def budgets():
 if __name__ == "__main__":
     roles()
     slo_metrics()
+    mixed_batch()
     stream_pause()
     chunking()
     isolation()
