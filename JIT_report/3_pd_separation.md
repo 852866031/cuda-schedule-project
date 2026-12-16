@@ -425,9 +425,32 @@ We replayed two five-minute windows with similar average input demand, around 8,
 
 ### 4.3 Why the first gap jumps at 1.5×
 
-![The P99 first gap for 1P3D jumps from 171 ms at 1× to 26.2 seconds at 1.5×. The repeated run shows the same jump in the wait for decode capacity.](figures/pd_replay/capacity.png)
+**Disaggregate 1P3D can return token 1 before a decode GPU has room for the reply.** Prefill then holds the prompt KV until one of the three decode GPUs can accept it. Existing replies keep streaming while the new user waits for token 2.
 
-At 0.5× and 1× every handoff found room immediately. At 1.5×, **98 of 471 handoffs** waited for decode capacity, then **91** in the repeat. P99 router wait reached 26.0 s and 23.7 s, while P99 NVLink copy stayed near 9 ms. Both layouts delivered fewer than the requested 1,909 output tokens/s during the window.
+![In the first 1.5× replay, available KV space falls. At 146 seconds the first handoff has to wait. The queue grows to 19 requests and some first gaps reach tens of seconds. Both circles mark request 22178.](figures/pd_replay/capacity_timeline.png)
+
+**Follow the dashed line at 146 seconds.** The [first 1.5× replay](figures/pd_replay/capacity_timeline.csv) recorded its first wait for decode space here. In total, **98 of 471** handoffs waited. The median first gap was **158 ms**, but P99 reached **26.2 s**. At 1×, every handoff found room immediately and P99 was **171 ms**.
+
+**The two circles mark the same slow reply.** [Request 22178](figures/pd_replay/capacity_example.csv) spent **26.014 s** waiting for a GPU to accept its KV and **8.51 ms** copying it over NVLink.
+
+![For request 22178 the first gap grew from 165.54 ms at 1× to 26,218.35 ms at 1.5×. Waiting for decode space accounted for 99.2% of the longer gap.](figures/pd_replay/capacity_example.png)
+
+Uniform 512 kept the request on one GPU, so it needed no handoff after token 1. At 1.5× its P99 first gap was **61 ms**. Once token 2 arrived, **1P3D still had the shorter P99 TPOT** at 45.8 ms versus 83.9 ms on Uniform.
+
+<details>
+<summary>Technical details · Why none of the three decode GPUs could initially accept request 22178</summary>
+
+The request needed **13,888 KV slots on one GPU**. The [two routing decisions](figures/pd_replay/capacity_decisions.csv) show how much each GPU could allocate while preserving room for ongoing replies to grow.
+
+![GPU 3 initially had 640 slots available after reservations. After 26.014 seconds it had 21,860, enough for the 13,888 slots needed by request 22178.](figures/pd_replay/capacity_decisions.png)
+
+The router subtracts the larger of observed KV use and booked allocations from each GPU's pool. It then reserves 8,192 slots plus 384 per live request, including the incoming one. **Zero available slots** means the routing policy cannot admit the request. Physical memory may still be free. We did not test a smaller reserve.
+
+The queue counts measured requests from their first failed check until GPU assignment. The gap breakdown uses each request's own timestamps. Other work is the first gap minus router time and NVLink copy time.
+
+</details>
+
+[Compare all arrival rates and output throughput](figures/pd_replay/capacity.png). At 0.5× every handoff found room immediately. In the 1.5× repeat, **91 of 471** handoffs waited and the P99 first gap reached **23.9 s**. In both 1.5× runs, both layouts delivered fewer than the requested 1,909 output tokens/s during the 200-second window.
 
 <details>
 <summary>Workload controls and measurement limits</summary>

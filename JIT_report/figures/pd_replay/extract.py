@@ -156,7 +156,70 @@ def paired_handoff(split_requests,path):
     write("paired_handoff",pair)
 
 
+def decode_capacity():
+    """Reconstruct the first 1.5× replay and the two decisions for its circled request."""
+    example="22178"
+    path=RUNS/"case_fast_B"
+    start=json.loads((path/"origin.json").read_text())["t0"]
+    cohort=read(path/"cohort.csv")
+    handoffs={r["id"]:r for r in read(path/"strict_handoffs.csv") if r["measured"]=="True"}
+    checks={k:[] for k in handoffs}
+    with (path/"routes.jsonl").open() as f:
+        for event in map(json.loads,f):
+            k=str(event["id"])
+            if k in checks and event["stage"] in ("wait","decode"):
+                checks[k].append(event)
+
+    timeline=[]
+    decisions=[]
+    for r in cohort:
+        k=r["id"]
+        row=dict(id=k,trace_s=float(r["trace_s"]),check_s="",assigned_s="",required="",
+                 available="",waited="",gap_ms="")
+        timeline.append(row)
+        if k not in handoffs:
+            assert int(r["nout"])==1
+            continue
+        h=handoffs[k]
+        waited=h["capacity_wait"]=="True"
+        assert [e["stage"] for e in checks[k]]==(["wait","decode"] if waited else ["decode"])
+        first,last=checks[k][0],checks[k][-1]
+        # Allocate whole pages for the input plus token 1. One GPU must fit all of them.
+        need=((int(r["nin"])+1+15)//16)*16
+        available=max([0]+[s["free"]-s["headroom"] for s in first["choices"].values()])
+        assert waited==(available<need)
+        assert last["choices"][str(last["gpu"])]["fit"]
+        assert np.isclose(float(h["shared_ms"]),1000*(last["t"]-last["arrival"]))
+        row.update(check_s=first["t"]-start,assigned_s=last["t"]-start,required=need,
+                   available=available,waited=int(waited),gap_ms=float(h["gap_ms"]))
+        if k==example:
+            for event in checks[k]:
+                for gpu,s in event["choices"].items():
+                    assert s["free"]==s["pool"]-max(s["booked"],s["used"])
+                    assert s["headroom"]==8192+384*(s["live"]+1)
+                    decisions.append(dict(id=k,stage=event["stage"],gpu=gpu,live=s["live"],
+                                          free=s["free"],headroom=s["headroom"],required=need,
+                                          available=max(0,s["free"]-s["headroom"]),fit=int(s["fit"])))
+    assert len(cohort)==472 and len(handoffs)==471 and len(decisions)==6
+    write("capacity_timeline",timeline)
+    write("capacity_decisions",decisions)
+
+    comparison=[]
+    for run in ("E1_B","case_fast_B","case_fast_A512"):
+        r,=[r for r in read(RUNS/run/"cohort.csv") if r["id"]==example]
+        item=dict(run=run,id=example,prompt=r["nin"],output=r["nout"],gap_ms=float(r["gap"]),
+                  router_ms="",copy_ms="")
+        if run.endswith("_B"):
+            h,=[h for h in read(RUNS/run/"strict_handoffs.csv") if h["id"]==example]
+            assert np.isclose(float(h["gap_ms"]),item["gap_ms"])
+            item.update(router_ms=float(h["shared_ms"]),copy_ms=float(h["copy_ms"]))
+        comparison.append(item)
+    assert len({(r["prompt"],r["output"]) for r in comparison})==1
+    write("capacity_example",comparison)
+
+
 if __name__=="__main__":
+    decode_capacity()
     earlier=seen_prefix()
     totals,series,quantiles,arrivals=[],[],[],[]
     public_arrivals=[]

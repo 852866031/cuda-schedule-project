@@ -411,6 +411,175 @@ def public_scenarios():
     finish("public")
 
 
+def center(x,y,s,size=12,c=INK,b=True):
+    text(x,y,s,size,c,b,"center")
+
+
+def right(x,y,s,size=12,c=INK,b=True):
+    text(x,y,s,size,c,b,"right")
+
+
+def rect(x,y,w,h,c):
+    art.ax.add_patch(art.Rectangle((x,y),w,h,facecolor=c,edgecolor="none"))
+
+
+def capacity_timeline():
+    cohort=read("capacity_timeline")
+    checks=sorted((r for r in cohort if r["check_s"]),key=lambda r:float(r["check_s"]))
+    example=next(i for i,r in enumerate(checks) if r["id"]=="22178")
+    times=np.array([float(r["check_s"]) for r in checks])
+    blocked=np.array([r["waited"]=="1" for r in checks])
+    avail=np.array([int(r["available"]) for r in checks])
+    required=np.array([int(r["required"]) for r in checks])
+    gaps=np.array([float(r["gap_ms"]) for r in checks])
+    assert np.all(blocked==(avail<required))
+    early=np.median(avail[times<40])
+    late=np.median(avail[(times>=160)&(times<200)])
+    # Count only measured requests, from the first failed check to GPU assignment.
+    queue=[(float(r[key]),delta) for r in checks if r["waited"]=="1"
+           for key,delta in (("check_s",1),("assigned_s",-1))]
+    qtime,delta=np.array(sorted(queue)).T
+    q=np.cumsum(delta)
+    assert q.max()==19 and q[-1]==0 and blocked.sum()==98 and max(times)<240
+    assert len(checks)==471 and round(qtime[0])==146
+    board(962,'4.3    /    FULL REPLAY     /     DISAGGREGATE 1P3D AT 1.5×',
+          'At 146 seconds, new replies begin to queue for decode space',
+          'Bailian Coder  ·  472 scheduled requests in 200 s. One ended at token 1. The other 471 needed a decode GPU.')
+    for x,col,label in [(35,P,'Scheduled arrivals'),(285,D,'Found space immediately'),(598,OLD,'Had to wait for space')]:
+        box(x,162,13,12,col,2)
+        text(x+22,168,label,11,col,True)
+    right(1167,168,'Each dot represents one handoff.',10.5,SUB,False)
+    x0,wd=195,710
+    def X(t):return x0+t*wd/240
+    xR=933
+    def aside(y,title,desc,c):
+        text(xR,y,title,12,c,True)
+        for i,l in enumerate(desc):text(xR,y+27+22*i,l,10.5,SUB)
+    for j,(top,h,vmax,ticks,title,unit) in enumerate([
+            (221,92,18,[0,9,18],'Workload','Requests / 5 s'),
+            (356,131,100000,[0,50000,100000],'Available KV','Best GPU, slots'),
+            (537,95,20,[0,10,20],'Decode queue','Requests waiting'),
+            (686,136,0,[100,1000,10000,30000],'First gap','Token 1 to 2')]):
+        def Y(v):
+            return top+h-h*((np.log10(v)-2)/np.log10(300) if j==3 else v/vmax)
+        text(32,top+h/2-13,title,12,INK,True)
+        text(32,top+h/2+13,unit,10.5,SUB)
+        if j==3:text(32,top+h/2+34,'Log scale',10,SUB)
+        rect(X(200),top,X(240)-X(200),h,'#f1f5f9')
+        for t in range(0,241,40):
+            art.ax.plot([X(t),X(t)],[top,top+h],lw=.65,c=LINE,zorder=1.3)
+            if j==3:center(X(t),top+h+21,str(t),10.5,SUB,False)
+        for v in ticks:
+            art.ax.plot([X(0),X(240)],[Y(v),Y(v)],lw=.7,c=LINE,zorder=1.3)
+            label= {100:'0.1 s',1000:'1 s',10000:'10 s',30000:'30 s'}[v] if j==3 else (str(v//1000)+'k' if v>=1000 else str(v))
+            right(x0-10,Y(v),label,10,SUB,False)
+        if j==0:
+            counts=np.histogram([float(r['trace_s']) for r in cohort],bins=np.arange(0,201,5))[0]
+            assert counts.max()<=vmax and counts.sum()==472
+            for i,n in enumerate(counts):rect(X(i*5)+1,Y(n),X(5)-X(0)-2,top+h-Y(n),P)
+            aside(top+6,'Arrivals end at 200 s',['Some requests reach','decode later, after their','parent or prefill finishes.'],P)
+            center(X(qtime[0]),204,'First wait · 146 s',10.5,OLD)
+            center(X(220),204,'Drain',10,SUB)
+        elif j==2:
+            art.ax.step(X(np.r_[0,qtime,240]),Y(np.r_[0,q,0]),where='post',lw=1.7,c=OLD)
+            art.ax.fill_between(X(np.r_[0,qtime,240]),Y(np.r_[0,q,0]),top+h,step='post',color=OLD,alpha=.09)
+            aside(top+6,'Up to 19 waiting',['98 of 471 handoffs waited.','At 1×, all 471 found space','on the first check.'],OLD)
+        else:
+            values=avail if j==1 else gaps
+            for flag,col in [(False,D),(True,OLD)]:
+                mask=blocked==flag
+                art.ax.scatter(X(times[mask]),Y(values[mask]),s=10,c=col,alpha=.78,linewidth=0,zorder=3)
+            art.ax.scatter(X(times[example]),Y(values[example]),s=98,edgecolor=INK,facecolor='none',linewidth=1.35,zorder=4)
+            if j==1:
+                aside(top+4,'Space runs low',['Best of three GPUs after','reservations. Median free',f'slots fell from {early:,.0f} in',f'the first 40 s to {late:,.0f} in','seconds 160–200.'],D)
+            else:
+                aside(top+8,'Token 2 can take seconds',['The circled request had',f'{avail[example]:,} slots available and',f'needed {required[example]:,}. Its first',f'gap lasted {gaps[example]/1000:.2f} s.'],OLD)
+        art.ax.plot([X(qtime[0])]*2,[top,top+h],c=OLD,lw=1.15,ls='--',zorder=2.5)
+    center(X(120),873,'Seconds from replay start',11.5,INK)
+    line(32,897,1167,897)
+    text(32,918,'Dots use the time of the first routing check after token 1. The queue counts requests waiting for a GPU with enough KV slots.',10.5,SUB)
+    text(32,942,'The two circles mark request 22178. At 1.5×, the P99 first gap rose to 26.2 s while P99 NVLink copy time stayed near 9 ms.',10.5,SUB)
+    finish('capacity_timeline')
+
+
+def capacity_example():
+    reference,fast,uniform=read("capacity_example")
+    assert [r["run"] for r in (reference,fast,uniform)]==["E1_B","case_fast_B","case_fast_A512"]
+    uniform_gap=float(uniform["gap_ms"])
+    board(658,'4.3    /    ONE REPLY     /     DISAGGREGATE 1P3D',
+          'Where did the 26 seconds between tokens 1 and 2 go?',
+          'Bailian Coder  ·  Request 22178  ·  13,874 input tokens  ·  The same 472 requests replayed in 300 s and 200 s.')
+    text(32,169,'Prefill returns token 1',13,P,True)
+    right(1168,169,'Decode returns token 2',13,D)
+    art.flow(237,953,169,HOST)
+    center(593,154,'First gap',11,SUB)
+    for x,label,desc,col in [(305,'Wait for a GPU','Enough space for the full KV',OLD),(548,'Copy KV','GPU to GPU via NVLink',D),(791,'Other work','Setup, scheduling and token 2',HOST),(1059,'First gap','Sum of the three parts',INK)]:
+        center(x,215,label,13,col)
+        center(x,242,desc,10.5,SUB,False)
+    for i,(label,d) in enumerate([('1×',reference),('1.5×',fast)]):
+        y=305+102*i
+        gap,wait,copy=(float(d[k]) for k in ("gap_ms","router_ms","copy_ms"))
+        rest=gap-wait-copy
+        assert rest>0
+        text(32,y-10,label,17,INK,True)
+        text(32,y+17,['300 s replay','200 s replay'][i],11,SUB)
+        for x,v,col in [(305,wait,OLD),(548,copy,D),(791,rest,HOST),(1059,gap,INK)]:
+            box(x-104,y-36,208,72,PALE.get(col,'#e9eff6'))
+            center(x,y,f'{v:,.2f} ms',15,col)
+        for x,s in [(426,'+'),(670,'+'),(926,'=')]:center(x,y,s,18,SUB)
+    box(32,480,1136,92,PALE[OLD])
+    text(52,509,f'{100*wait/gap:.1f}% of the first gap was spent waiting for decode space.',15,OLD,True)
+    text(52,545,'All three decode GPUs initially lacked room after reservations. The copy could start only when one GPU could fit the request.',11.5,INK)
+    text(32,604,f'Uniform 512 delivered token 2 just {uniform_gap:.2f} ms after token 1 for this request at 1.5×. Both stages ran on the same GPU.',11,SUB)
+    text(32,632,'This is one slow reply. Across all 471 handoffs at 1.5×, the median first gap was 158 ms and P99 was 26.2 s. Values are rounded.',11,SUB)
+    finish('capacity_example')
+
+
+def capacity_decisions():
+    decisions=read("capacity_decisions")
+    need=int(decisions[0]["required"])
+    assert need==13888
+    board(747,'4.3    /    THE ROUTING DECISION     /     DISAGGREGATE 1P3D AT 1.5×',
+          'Why could none of the three decode GPUs take this reply?',
+          'Request 22178 needs 13,888 KV slots on one GPU. The router leaves space for replies that are still growing.')
+    text(32,169,'13,874 prompt tokens  +  token 1',12,INK,True)
+    art.flow(335,391,169)
+    text(410,169,'Round up to 16-slot pages',12,INK,True)
+    art.flow(653,709,169)
+    text(729,169,'868 pages  =  13,888 slots required',12,OLD,True)
+    for i,stage in enumerate(("wait","decode")):
+        choices={r["gpu"]:{k:int(r[k]) for k in ("free","headroom","available","fit")}
+                 for r in decisions if r["stage"]==stage}
+        x=32+i*579
+        col=[OLD,D][i]
+        box(x,202,557,55,PALE[col])
+        text(x+15,229,['After token 1','26.014 seconds later'][i],13,col,True)
+        right(x+541,229,['No GPU fits','GPU 3 fits'][i],12,col)
+        text(x+14,284,'KV slots available after reservations',11,SUB)
+        start=x+96; scale=365/23000
+        for j,dev in enumerate(('1','2','3')):
+            s=choices[dev]
+            av=s['available']
+            assert (av>=need)==s['fit']
+            y=345+j*64
+            text(x+14,y,'GPU '+dev,12,INK,True)
+            rect(start,y-12,365,24,'#edf2f6')
+            if av:rect(start,y-12,av*scale,24,D if s['fit'] else HOST)
+            right(x+541,y,f'{av:,}',12,D if s['fit'] else INK)
+        lim=start+need*scale
+        art.ax.plot([lim,lim],[326,497],ls='--',lw=1.5,c=OLD)
+        center(lim,309,'Needs 13,888',10.5,OLD)
+        s=choices['3']
+        box(x,516,557,95,'#f3f7fa')
+        text(x+14,540,'GPU 3',11.5,INK,True)
+        text(x+14,569,f'{s["free"]:,} free  −  {s["headroom"]:,} reserved  =  {s["free"]-s["headroom"]:,} available',12,col,True)
+        text(x+14,592,['Too little room to start the copy.','The router selects GPU 3. The NVLink copy takes 8.51 ms.'][i],10.5,SUB)
+    text(32,648,'One GPU must hold the entire prompt cache. The router cannot combine free slots across devices.',13,INK,True)
+    text(32,686,'Free slots account for both observed KV use and pending allocations. The router also reserves 8,192 slots plus 384 per live request,',11,SUB)
+    text(32,712,'including the new request. These bars show what the router can allocate under that policy. A zero does not mean physical memory is full.',11,SUB)
+    finish('capacity_decisions')
+
+
 def pressure():
     board(658,"4.3     /     DECODE CAPACITY     /     BAILIAN CODER, MINUTES 62–67",
           "At 1.5×, the wait for decode space reaches seconds",
@@ -466,3 +635,6 @@ if __name__=="__main__":
     synthetic()
     public_scenarios()
     pressure()
+    capacity_timeline()
+    capacity_example()
+    capacity_decisions()
