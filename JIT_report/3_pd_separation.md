@@ -14,13 +14,15 @@ A model reads the prompt during **prefill** and returns the first token. It save
 
 In the **Disaggregate** setup, dedicated GPUs handle prefill. For a reply longer than one token, the new request has to find space on a decode GPU and move its cache there. That delay can appear **between the first two tokens**, even when the first token arrives quickly. A fixed split also leaves fewer GPUs available when one stage gets busy.
 
-We want to know when disaggregating prefill and decode improves streaming, what the incoming user pays, and where delays leave room for better scheduling or memory management. We track three waits separately.
+We use three client-side latency metrics to assess the trade-offs between Uniform and Disaggregate. We measure all three in milliseconds. Lower is better.
 
-| User question | Measurement |
-|---|---|
-| When does the reply start? | Time from actual send to token 1, also called time to first token (TTFT) |
-| How soon does it continue? | First gap, from token 1 to token 2. Time from send to token 2 includes both waits |
-| Does it keep flowing? | Each later gap, beginning with token 2 to token 3. At the 99th percentile (P99), 99% of observed gaps are at or below that duration |
+| SLO metric | How we measure it | What it reveals |
+|---|---|---|
+| **Time to first token (TTFT)** | From sending the request to receiving token 1 | Startup delay, including queueing and prefill |
+| **First-to-second token gap** | From receiving token 1 to receiving token 2 | The pause after the reply starts. In Disaggregate this includes waiting for decode space, transferring KV and generating token 2 |
+| **Streaming latency (TPOT / TPIL)** | **TPOT** averages all gaps in one reply, including the first. **TPIL** measures individual gaps from token 2 → 3 onward | TPOT shows average generation speed per reply. P99 TPIL exposes long pauses that the average can hide |
+
+For a reply of *N* tokens, TPOT is the time from token 1 to token *N* divided by (*N* − 1). The logs call the individual gaps after the first one `later_itl`. We pool those gaps across replies to compute the 99th percentile (P99).
 
 ## Part 1. Choosing a configuration for the comparison
 
