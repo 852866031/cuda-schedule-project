@@ -618,6 +618,69 @@ def transfer():
     finish("transfer")
 
 
+def route_examples(layout,policy,y,color):
+    turns=rows("routing_example",layout=layout,routing=policy)
+    assert [r["request"] for r in turns]==["18503","18864","19015"]
+    for i,r in enumerate(turns):
+        x=739+150*i
+        p,d=r["prefill_gpu"],r["decode_gpu"]
+        box(x,y-20,128,40,PALE[color],5)
+        if layout.startswith("Uniform"):
+            assert p==d
+            label=f"GPU {p}"
+        else:
+            label=f"P{p}  →  D{d}"
+        text(x+64,y,label,12,color,True,"center")
+
+
+def uniform_policies():
+    board(812,"2.3     /     UNIFORM 512     /     HOW ROUTING WORKS",
+          "Which GPU gets the next turn of a conversation?",
+          "Each request stays on one GPU from prefill through decode. The three columns on the right follow the same turns of session 18376.")
+    text(32,173,"Policy",12,SUB,True)
+    text(256,173,"How the GPU is chosen",12,SUB,True)
+    for j,r in enumerate(rows("routing_example",layout="Uniform 512",routing=PIN)):
+        text(803+150*j,173,"Request "+r["request"],11,SUB,True,"center")
+    policies=[(PIN,OLD,"The client maps the session to one GPU.","Later turns return there even if it has a queue."),
+              ("vLLM Default",P,"The API process compares four replicas.","It checks running and waiting requests and KV use."),
+              (DYN,D,"The client also estimates prefix reuse per GPU.","It balances the remaining prompt work against load.")]
+    for i,(name,c,main,detail) in enumerate(policies):
+        y=235+i*88
+        line(32,y-44,1168,y-44)
+        text(32,y,name,13,c,True)
+        text(256,y-13,main,11.5,INK,True)
+        text(256,y+13,detail,11,SUB)
+        route_examples("Uniform 512",name,y,c)
+    line(32,455,1168,455)
+    text(32,489,"Why did Dynamic Routing switch from GPU 3 to GPU 1?",15,INK,True)
+    text(1168,489,"Lowest score wins",11,D,True,"right")
+    for x,c,label in [(32,P,"New prompt work after reuse"),(352,HOST,"Load and KV pressure"),(613,GOLD,"Unfinished prompt work")]:
+        box(x,517,16,11,c,2)
+        text(x+24,523,label,10.5,c,True)
+    text(1168,523,"Score in relative units",10.5,SUB,False,"right")
+    for i,req in enumerate(("18864","19015")):
+        x=32+580*i
+        candidates=rows("uniform_scores",request=req)
+        selected,=[r for r in candidates if r["chosen"]=="1"]
+        assert float(selected["score"])==min(vals(candidates,"score"))
+        text(x,565,f"Request {req}   ·   {int(selected['prompt_tokens']):,} input tokens",12,INK,True)
+        text(x+535,565,"GPU "+selected["gpu"]+" selected",11,D,True,"right")
+        for r in candidates:
+            y=601+32*int(r["gpu"])
+            if r["chosen"]=="1":box(x-5,y-15,550,30,PALE[D],3)
+            text(x+3,y,"GPU "+r["gpu"],11,INK,True)
+            start=x+75
+            for key,c in [("new_work",P),("load_penalty",HOST),("pending_work",GOLD)]:
+                w=float(r[key])*378/11000
+                if w:box(start,y-8,w,16,c,0)
+                start+=w
+            text(x+532,y,f"{float(r['score']):,.0f}",11,INK,True,"right")
+        text(x,738,["GPU 3 could reuse an estimated 992 tokens.","GPU 3 had 1,440 estimated hits but a large backlog."][i],11,SUB)
+    line(32,763,1168,763)
+    text(32,788,"The destinations and scores come from the replay. Estimated prefix hits can differ from the tokens the engine actually reuses.",11,SUB)
+    finish("uniform_policies")
+
+
 def native_routing():
     board(817,"2.3     /     UNIFORM     /     vLLM DEFAULT     /     v0.30.0",
           "How does vLLM choose one of four GPUs?",
@@ -712,30 +775,75 @@ def uniform_routing_results():
 
 
 def routing():
-    board(634,"2.3     /     ROUTING SETUPS",
-          "When is the decode GPU chosen?",
-          "Example for Disaggregate 1P3D. GPU 0 always handles prefill. GPUs 1, 2 and 3 can all continue a reply.")
-    for i,(name,c) in enumerate([(PIN,OLD),(DYN,D)]):
-        y=177+i*185
-        text(32,y,name,15,c,True)
-        if not i:
-            steps=[("At arrival","Session fixes GPU 2"),("GPU 0 reads input","Returns token 1"),
-                   ("Join GPU 2’s queue","Wait there if full"),("Transfer to GPU 2","Continue generation")]
-        else:
-            steps=[("At arrival","Send to GPU 0"),("GPU 0 reads input","Returns token 1"),
-                   ("Check GPUs 1, 2, 3","Reserve a GPU that fits"),("Transfer to that GPU","Continue generation")]
+    board(792,"2.3     /     DISAGGREGATE     /     HOW ROUTING WORKS",
+          "Which decisions can wait until prefill finishes?",
+          "The client chooses twice. One GPU reads the prompt and returns token 1. A decode GPU takes over after the full KV copy.")
+    for j,label in enumerate(["Policy","Choose prefill","Choose decode","If the target is full"]):
+        text([32,260,565,878][j],175,label,12,SUB,True)
+    policies=[(PIN,OLD,[("At arrival","Fix one GPU per session"),("At arrival","Fix a decode GPU too"),("Wait for that GPU","Even if another has room")]),
+              (DYN,D,[("At arrival","Compare reuse and load"),("After token 1","Rank GPUs with room"),("If none fits, wait","Recheck all decode GPUs")])]
+    for i,(name,c,steps) in enumerate(policies):
+        y=244+107*i
+        text(32,y,name,13,c,True)
         for j,(title,desc) in enumerate(steps):
-            x=32+j*292
-            node(x,y+30,258,90,title,desc,P if j==1 else c)
-            if j!=3:flow(x+263,x+286,y+75)
-        text(32,y+148,["GPU 2 is illustrative. Later turns of that session use the same destination even if another GPU has room.",
-                       "If none fits, a shared queue holds the request. The oldest request that fits gets the next available space."][i],11,SUB)
-    line(32,545,1168,545)
-    text(32,575,"Uniform and prefill selection",12,INK,True)
-    text(340,575,"Session Pin fixes a replica. Dynamic Routing estimates prefix reuse, prompt work and load.",11,SUB)
-    text(32,607,"Both split policies",12,INK,True)
-    text(340,607,"Decode waits for the full KV copy. Existing streams keep running.",11,SUB)
+            x=[260,565,878][j]
+            node(x,y-42,270,84,title,desc,c)
+            if j<2:flow(x+276,x+(299 if j==0 else 307),y)
+    text(32,429,"Both policies keep existing replies running. A new reply joins the decode batch only after all its KV pages arrive.",11.5,INK)
+    line(32,461,1168,461)
+    text(32,493,"The same three turns of session 18376",14,INK,True)
+    text(1168,493,"P0 → D2 means prefill on GPU 0, then decode on GPU 2.",11,SUB,False,"right")
+    text(32,539,"Layout",11.5,SUB,True)
+    text(198,539,"Eligible GPU IDs",11.5,SUB,True)
+    text(494,539,"Policy",11.5,SUB,True)
+    for j,r in enumerate(rows("routing_example",layout="1P3D",routing=PIN)):
+        text(803+j*150,539,"Request "+r["request"],11,SUB,True,"center")
+    for i,(layout,pool) in enumerate([("1P3D","P  0     /     D  1, 2, 3"),("2P2D","P  0, 1     /     D  2, 3")]):
+        y=588+111*i
+        line(32,y-30,1168,y-30)
+        text(32,y+25,layout,13,INK,True)
+        text(198,y+25,pool,12,INK)
+        for k,(name,c,_) in enumerate(policies):
+            text(494,y+k*50,name,12,c,True)
+            route_examples(layout,name,y+k*50,c)
     finish("routing")
+
+
+def split_routing_results():
+    board(654,"2.3     /     DISAGGREGATE     /     BAILIAN CODER     /     30-MINUTE REPLAY",
+          "Dynamic Routing shortens the first gap in both layouts",
+          "Read across each pair of rows. Both layouts use a 2,048-token step budget. Lower is better in every column.")
+    cols=[("Mean TTFT","s, send to token 1","ttft_mean_ms",2),
+          ("Mean first gap","s, token 1 to 2","gap_mean_ms",2),
+          ("P99 first gap","s, token 1 to 2","gap_p99_ms",2),
+          ("P99 TPOT","ms, after token 2","later_p99_ms",1),
+          ("Mean total time","s, send to last token","e2e_mean_ms",2)]
+    text(32,184,"Routing policy",12,INK,True)
+    for i,(title,unit,*_) in enumerate(cols):
+        x=239+i*189
+        text(x,172,"↓ "+title,11.5,INK,True)
+        text(x,198,unit,10.5,SUB)
+    for j,(layout,limits) in enumerate([("1P3D",[7,5,100,55,32]),("2P2D",[120,40,180,55,190])]):
+        y=221+j*169
+        box(32,y,1136,43,PALE[HOST],5)
+        text(48,y+21,"Disaggregate "+layout,12,INK,True)
+        text(1152,y+21,"Compare bar lengths within this layout",10.5,SUB,False,"right")
+        for k,(policy,c) in enumerate([(PIN,OLD),(DYN,D)]):
+            r,=rows("replays",layout=layout,routing=policy)
+            yy=y+76+54*k
+            text(32,yy,policy,11.5,c,True)
+            for i,(_,_,key,decimals) in enumerate(cols):
+                x=239+i*189
+                value=float(r[key])/(1 if key=="later_p99_ms" else 1000)
+                assert 0<=value<=limits[i]
+                box(x,yy-8,95,16,"#edf3f6",2)
+                box(x,yy-8,95*value/limits[i],16,c,0)
+                text(x+167,yy,f"{value:.{decimals}f}",11.5,c,True,"right")
+    line(32,560,1168,560)
+    text(32,592,"The largest gains came before token 2. After token 2, P99 TPOT rose slightly in both layouts.",11.5,INK,True)
+    text(32,625,"Each run covers 2,866 arrivals, including 2,848 replies with a second token. Each pair of bars starts at zero.",11,SUB)
+    finish("split_routing_results")
+
 
 def route_results():
     board(788,"2.3     /     DISAGGREGATE 1P3D     /     BAILIAN CODER",
@@ -989,9 +1097,11 @@ if __name__ == "__main__":
     coverage()
     paths()
     transfer()
+    uniform_policies()
     native_routing()
     uniform_routing_results()
     routing()
+    split_routing_results()
     route_results()
     balance()
     backpressure()

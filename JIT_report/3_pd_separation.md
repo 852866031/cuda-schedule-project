@@ -225,20 +225,24 @@ At **8,192 input tokens**, asynchronous NVLink reduced the first gap from **325.
 
 **Replay for the rest of Part 2.** We kept one in four root sessions from [Qwen Bailian Coder](../pd_jit/traces/bailian_coder_q4_30min.jsonl). Each run warmed up for ten minutes with 859 requests, then replayed the same 2,866 arrivals from minutes 52–82. We reconstructed shared input blocks, preserved parent dependencies and forced reply lengths. A child could send later than scheduled. We followed measured requests through completion, including those finishing after minute 30.
 
-##### Uniform · Who chooses the GPU?
+##### Uniform · How the three policies choose a GPU
 
-Each GPU holds the full model and handles both prefill and decode for the requests it receives. We tested three ways to choose that GPU.
+One decision places the entire request. The selected GPU reads the prompt and generates every output token. Follow [three consecutive turns of session 18376](figures/pd_setup/routing_example.csv) through the three Uniform 512 runs.
 
-- **Session Pin Routing** sends each session to a fixed GPU through one of four endpoints.
-- **vLLM Default** sends all requests to one endpoint. With four data-parallel replicas, vLLM chooses a GPU internally.
-- **Dynamic Routing** uses four endpoints. Our client estimates how much of the prompt each GPU can reuse and how much work it already has before choosing one.
+![Session Pin keeps all three requests on GPU 2. vLLM Default selects GPUs 1, 2 and 1. Dynamic selects GPUs 3, 3 and 1. The score breakdown shows why Dynamic switches GPUs on the last turn.](figures/pd_setup/uniform_policies.png)
+
+**Session Pin Routing** maps the session ID to one of four GPU endpoints. Every turn returns to GPU 2 in this example. That can preserve the prompt prefix in GPU memory, but the client keeps sending work there even when another GPU is idle.
+
+**vLLM Default** exposes one endpoint. The API process handling the request compares all four replicas using running, waiting and locally outstanding requests. A queue on a GPU with high KV occupancy increases its score. The lowest score wins. This policy checks how full the cache is without estimating how much of the incoming prompt it contains.
+
+**Dynamic Routing** lets our client choose among four endpoints. It estimates the work left after prefix reuse, adds unfinished prompt work and accounts for active requests, queue length and KV pressure. For request 18864, GPU 3 had an estimated **992 reusable tokens** and won. For request 19015, GPU 3 still had the longest matching prefix, but the orange bar shows enough unfinished work to make **GPU 1** the better choice by this rule.
+
+<details>
+<summary>vLLM Default · Deployment and worked example</summary>
 
 ![A single vLLM endpoint has four API processes. The receiving process scores all four GPUs using engine load and its own unfinished requests. GPU 2 wins the illustrative example.](figures/pd_setup/native_routing.png)
 
-**How to read the example.** GPUs 2 and 3 each have two requests running and one waiting. GPU 3 has a full KV pool, so its queue carries a larger penalty. API 1 sends the request to GPU 2. The default router accounts for KV occupancy but does not estimate how many tokens of this particular prompt each GPU could reuse.
-
-<details>
-<summary>How vLLM Default scores each replica in this deployment</summary>
+**How to read the example.** GPUs 2 and 3 each have two requests running and one waiting. GPU 3 has a full KV pool, so its queue carries a larger penalty. API 1 sends the request to GPU 2.
 
 We launched vLLM 0.30.0 with <code>--data-parallel-size 4</code>. Four API processes shared one endpoint. The benchmark supplied no GPU rank. The connector recorded the destination after selection.
 
@@ -250,7 +254,16 @@ The lowest score wins. The API process updates its local counts after dispatch a
 
 </details>
 
-##### Uniform · Does Dynamic Routing improve on vLLM Default?
+<details>
+<summary>Dynamic Routing · How the client scores each GPU</summary>
+
+A per-GPU index tracks consecutive matching 16-token blocks. For <em>n</em> input tokens and <em>h</em> estimated matches, the new prompt work is <code>(n − h) × (1 + (n + h) / 65,536)</code>. The client adds the estimated work of prompts still awaiting token 1 and a load penalty.
+
+The load penalty adds 256 per active request, 1,024 per waiting request, 1,024 times the occupied KV fraction and 16,384 times the fraction above 80% occupancy. The client takes the larger of observed and locally tracked usage for both active requests and KV. The lowest [combined score](figures/pd_setup/uniform_scores.csv) wins. The scores rank GPUs in relative units. Eviction and host reuse can make actual cache hits differ from the estimate.
+
+</details>
+
+##### Uniform · Results for all three policies
 
 ![Uniform results at 512 and 2,048 tokens per step. Dynamic Routing has the shortest average engine queue time and TTFT at both budgets. vLLM Default has the shortest average total time at 2,048.](figures/pd_setup/uniform_routing_results.png)
 
@@ -267,44 +280,45 @@ In the two default runs, bundled arrivals hid 51 individual gaps at 512 and 54 a
 
 </details>
 
-##### Disaggregate · When should we choose the decode GPU?
+##### Disaggregate · How the two policies choose prefill and decode GPUs
 
-We tested the two client policies for Disaggregate. The vLLM Default runs above used Uniform only.
+Now a reply that continues past token 1 needs two placements. **1P3D** has one prefill GPU and three decode GPUs. **2P2D** has two of each. We tested Session Pin and Dynamic Routing on both splits. The vLLM Default experiments covered Uniform only.
 
-![Session Pin Routing chooses a fixed decode GPU at arrival. Dynamic Routing checks the pool after prefill](figures/pd_setup/routing.png)
+![Session Pin fixes both destinations at arrival. Dynamic chooses prefill at arrival and decode after token 1. The lower panel follows the same three turns of session 18376 through 1P3D and 2P2D.](figures/pd_setup/routing.png)
 
-- **Session Pin Routing** keeps a session on one GPU per role. This can help with repeated prefixes. On decode, every transfer used its own cache key, so pinning brought no cross-request KV reuse there.
-- **Dynamic Routing** chooses a Uniform or prefill GPU using estimated prefix reuse, unfinished prompt work, active requests, queues and KV occupancy. After prefill it checks which decode GPUs have enough space and chooses the least loaded eligible one. A shared queue holds requests that cannot fit yet.
+**Session Pin Routing** maps the session ID separately into the prefill and decode pools at arrival. If the chosen decode GPU lacks room, the request waits there. Prefill may reuse prior turns. Decode uses a unique cache key per request, so returning to the same decode GPU brings no cross-request KV reuse.
+
+**Dynamic Routing** uses the Uniform scoring rule to choose between the two prefill GPUs in 2P2D. In 1P3D all prompts go to GPU 0. After token 1, the client checks which decode GPUs can hold the entire prompt KV and reserves space on the least loaded eligible GPU. If none fits, the request waits in a shared queue. For request 19015 in 1P3D, this let the client switch from GPU 2 to GPU 1 while prefill stayed on GPU 0.
 
 <details>
-<summary>How the dynamic policy estimates work and reserves space</summary>
+<summary>How Dynamic Routing checks decode capacity and ranks eligible GPUs</summary>
 
-The router estimates reuse from consecutive matching 16-token blocks in a per-GPU prefix index. For a prompt of length <em>n</em> with <em>h</em> estimated hits, it scores the new work as <code>(n − h) × (1 + (n + h) / 65,536)</code>. It adds pending work and penalties for active streams, queue length and cache occupancy. The estimate can differ from actual hits after eviction or host reuse.
+The router uses the larger of reported KV use and live reservations. It requires space for the input plus token 1 rounded to 16-token pages, with 8,192 spare slots per GPU plus 384 per live stream including the new one. It records each reservation immediately and refreshes engine counters every 0.5 seconds.
 
-The decode router uses the larger of reported cache usage and its own live reservations. It requires the prompt plus token 1 rounded to 16-token pages, with 8,192 tokens of headroom per GPU and 384 per live stream including the new one. It immediately records a reservation, even if the engine counters have yet to update. The router checks those counters every 0.5 seconds and tracks observed output progress. Future output lengths never enter the dynamic score or reservation.
-
-A smaller request can pass a larger one that does not fit. This can leave a large request waiting under sustained load.
+Among eligible GPUs, the score adds the active request count, 1.5 times the engine queue length, 0.5 per request still awaiting its first decode output and 8 times the occupied KV fraction. The lowest score wins. The shared queue admits the oldest request that fits. A smaller request can pass a larger one. The router never uses future output lengths.
 
 </details>
 
-##### Disaggregate · Did the routing change help across the whole run?
+##### Disaggregate · Results for both policies
+
+![Dynamic Routing lowers mean TTFT, first gap and mean total time for both 1P3D and 2P2D. P99 TPOT after token 2 rises slightly in both layouts.](figures/pd_setup/split_routing_results.png)
+
+**1P3D gained most during the handoff.** The mean first gap fell from **4.72 s to 0.17 s**. Mean KV copy time was 3.61 ms in both runs. Most of the saving came from waiting less for decode space. Once token 2 arrived, P99 TPOT rose slightly from 42.9 to 46.4 ms.
+
+**2P2D still had long queues.** Mean TTFT fell from 117.80 to 92.79 s, while median TTFT rose from 37.8 to 44.1 s. Section 2.4 examines why a second prefill GPU did not solve this problem.
+
+<details>
+<summary>1P3D · Per-GPU queues and the wait for decode space</summary>
 
 ![Per-GPU engine queues and distribution of the wait for decode space in 1P3D](figures/pd_setup/routing_results.png)
 
-For 1P3D, the median time from the prompt being ready to reserving decode space changed by only 1.5 ms. The **mean fell from 4.60 s to 52.3 ms** because the longest waits shrank. The actual copy averaged 3.61 ms in both runs. The large saving came before the copy started.
+The median time from prompt readiness to reserving decode space changed by only 1.5 ms. The **mean fell from 4.60 s to 52.3 ms** because the longest waits shrank. The mean wait inside the prefill engine fell from **4.81 s to 135 ms**. This average includes all 3,725 requests with warm-up and contributes to TTFT.
 
-The mean wait inside the 1P3D prefill engine fell from **4.81 s to 135 ms**. This average uses engine counters for all 3,725 requests including warm-up. It is already part of the first-token delay.
+</details>
 
-The table compares the two split layouts. Each pair shows **Session Pin Routing → Dynamic Routing**. The first gap uses the 2,848 replies that continued past token 1.
+**What changed together.** In the split runs, Session Pin reserved space for the declared output cap, which revealed the final length in this replay. Dynamic Routing changed both placement and reservations. The host cache read lease also increased from 300 to 5,400 seconds for Uniform and 1P3D. Both 2P2D runs used 5,400 seconds. The [eight client-routed runs](figures/pd_setup/replays.csv) measure the combined change.
 
-| Layout | Mean time to first token | Mean first gap | Mean time to last token |
-|---|---:|---:|---:|
-| Disaggregate 1P3D | 6.51 → 0.42 s | 4.72 → 0.17 s | 30.19 → 19.77 s |
-| Disaggregate 2P2D | 117.80 → 92.79 s | 38.31 → 24.16 s | 181.87 → 145.03 s |
-
-**We chose Dynamic Routing for both architectures.** It gave Uniform 512 the lowest mean TTFT and shortened the longest waits for decode space on 1P3D. Compared with Session Pin Routing, average completion improved in all four layouts. Some requests still lost ground. For 2P2D the median time to first token rose from 37.8 to 44.1 seconds.
-
-**What changed together.** The pinned policy reserved space for the declared output cap, which revealed the final length in this replay. The dynamic policy changed both placement and reservations. We also extended the maximum host cache read lease from 300 to 5,400 seconds for Uniform and 1P3D. Both accepted 2P2D runs already used 5,400 seconds. There was one full replay per configuration. These [eight client-routed runs](figures/pd_setup/replays.csv) measure the combined change and cannot isolate the contribution of each adjustment.
+**We chose Dynamic Routing for both architectures.** It gave Uniform 512 the shortest mean wait for token 1 and greatly reduced the wait for token 2 on 1P3D.
 
 <a id="14-allocate-four-gpus"></a>
 
