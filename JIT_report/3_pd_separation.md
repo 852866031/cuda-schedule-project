@@ -225,7 +225,51 @@ At **8,192 input tokens**, asynchronous NVLink reduced the first gap from **325.
 
 **Replay for the rest of Part 2.** We kept one in four root sessions from [Qwen Bailian Coder](../pd_jit/traces/bailian_coder_q4_30min.jsonl). Each run warmed up for ten minutes with 859 requests, then replayed the same 2,866 arrivals from minutes 52–82. We reconstructed shared input blocks, preserved parent dependencies and forced reply lengths. A child could send later than scheduled. We followed measured requests through completion, including those finishing after minute 30.
 
-Both policies ran in the benchmark client. Each vLLM server scheduled the requests it received. This comparison covers two client policies only. Native vLLM data-parallel routing is outside these measurements.
+##### Uniform · Who chooses the GPU?
+
+Each GPU holds the full model and handles both prefill and decode for the requests it receives. We tested three ways to choose that GPU.
+
+- **Session Pin Routing** sends each session to a fixed GPU through one of four endpoints.
+- **vLLM Default** sends all requests to one endpoint. With four data-parallel replicas, vLLM chooses a GPU internally.
+- **Dynamic Routing** uses four endpoints. Our client estimates how much of the prompt each GPU can reuse and how much work it already has before choosing one.
+
+![A single vLLM endpoint has four API processes. The receiving process scores all four GPUs using engine load and its own unfinished requests. GPU 2 wins the illustrative example.](figures/pd_setup/native_routing.png)
+
+**How to read the example.** GPUs 2 and 3 each have two requests running and one waiting. GPU 3 has a full KV pool, so its queue carries a larger penalty. API 1 sends the request to GPU 2. The default router accounts for KV occupancy but does not estimate how many tokens of this particular prompt each GPU could reuse.
+
+<details>
+<summary>How vLLM Default scores each replica in this deployment</summary>
+
+We launched vLLM 0.30.0 with <code>--data-parallel-size 4</code>. Four API processes shared one endpoint. The benchmark supplied no GPU rank. The connector recorded the destination after selection.
+
+The [vLLM routing code](https://github.com/vllm-project/vllm/blob/v0.30.0/vllm/v1/engine/core_client.py#L1421-L1471) combines the latest engine counts with the receiving API process’s own unfinished requests on each GPU. With four API processes, the score is
+
+`max(running + waiting, 4 × local unfinished) + 6 × waiting × max(0, KV fraction − 0.5)`
+
+The lowest score wins. The API process updates its local counts after dispatch and rotates the starting GPU for the next scan to spread ties. The diagram uses illustrative counts. The replay recorded assignments, not the internal scores.
+
+</details>
+
+##### Uniform · Does Dynamic Routing improve on vLLM Default?
+
+![Uniform results at 512 and 2,048 tokens per step. Dynamic Routing has the shortest average engine queue time and TTFT at both budgets. vLLM Default has the shortest average total time at 2,048.](figures/pd_setup/uniform_routing_results.png)
+
+**At 512 tokens per step**, mean TTFT fell from 917 ms with Session Pin Routing to 576 ms with vLLM Default and **486 ms with Dynamic Routing**. The last two delivered almost identical P99 TPOT after token 2, at 72.9 and 72.4 ms. The main difference users saw was how soon the reply started.
+
+**At 2,048 tokens per step**, Dynamic Routing again returned token 1 sooner on average, but vLLM Default had the shortest mean time from send to last token, **18.81 s versus 18.94 s**. At either budget, the two delivered within two output tokens/s of each other.
+
+<details>
+<summary>What the Uniform comparison controls for</summary>
+
+The [two vLLM Default runs](figures/pd_setup/native_uniform.csv) and [four client-routed Uniform runs](figures/pd_setup/replays.csv) used matching request IDs, input and output lengths, and scheduled arrivals. Each configuration ran once. The number of API endpoints and the actual KV pool sizes differed, so the comparison includes those deployment differences. The step budget was set explicitly in every run. “Default” refers only to routing.
+
+In the two default runs, bundled arrivals hid 51 individual gaps at 512 and 54 at 2,048. Removing the same 92 affected request IDs across the comparison left P99 TPOT at 73.1 and 131.3 ms, respectively. The ordering was unchanged.
+
+</details>
+
+##### Disaggregate · When should we choose the decode GPU?
+
+We tested the two client policies for Disaggregate. The vLLM Default runs above used Uniform only.
 
 ![Session Pin Routing chooses a fixed decode GPU at arrival. Dynamic Routing checks the pool after prefill](figures/pd_setup/routing.png)
 
@@ -243,7 +287,7 @@ A smaller request can pass a larger one that does not fit. This can leave a larg
 
 </details>
 
-##### Did the routing change help across the whole run?
+##### Disaggregate · Did the routing change help across the whole run?
 
 ![Per-GPU engine queues and distribution of the wait for decode space in 1P3D](figures/pd_setup/routing_results.png)
 
@@ -251,18 +295,16 @@ For 1P3D, the median time from the prompt being ready to reserving decode space 
 
 The mean wait inside the 1P3D prefill engine fell from **4.81 s to 135 ms**. This average uses engine counters for all 3,725 requests including warm-up. It is already part of the first-token delay.
 
-The table follows all measured arrivals. Each pair shows **Session Pin Routing → Dynamic Routing**. The first gap uses the 2,848 replies that continued past token 1.
+The table compares the two split layouts. Each pair shows **Session Pin Routing → Dynamic Routing**. The first gap uses the 2,848 replies that continued past token 1.
 
 | Layout | Mean time to first token | Mean first gap | Mean time to last token |
 |---|---:|---:|---:|
-| Uniform 2,048 | 675 → 387 ms | 19.7 → 16.9 ms | 20.28 → 18.94 s |
-| Uniform 512 | 917 → 486 ms | 22.1 → 15.6 ms | 20.98 → 18.85 s |
 | Disaggregate 1P3D | 6.51 → 0.42 s | 4.72 → 0.17 s | 30.19 → 19.77 s |
 | Disaggregate 2P2D | 117.80 → 92.79 s | 38.31 → 24.16 s | 181.87 → 145.03 s |
 
-**We chose Dynamic Routing for both architectures.** Average completion improved in all four layouts. Some requests still lost ground. For 2P2D the median time to first token rose from 37.8 to 44.1 seconds.
+**We chose Dynamic Routing for both architectures.** It gave Uniform 512 the lowest mean TTFT and shortened the longest waits for decode space on 1P3D. Compared with Session Pin Routing, average completion improved in all four layouts. Some requests still lost ground. For 2P2D the median time to first token rose from 37.8 to 44.1 seconds.
 
-**What changed together.** The pinned policy reserved space for the declared output cap, which revealed the final length in this replay. The dynamic policy changed both placement and reservations. We also extended the maximum host cache read lease from 300 to 5,400 seconds for Uniform and 1P3D. Both accepted 2P2D runs already used 5,400 seconds. There was one full replay per configuration. These [eight runs](figures/pd_setup/replays.csv) measure the combined change and cannot isolate the contribution of each adjustment.
+**What changed together.** The pinned policy reserved space for the declared output cap, which revealed the final length in this replay. The dynamic policy changed both placement and reservations. We also extended the maximum host cache read lease from 300 to 5,400 seconds for Uniform and 1P3D. Both accepted 2P2D runs already used 5,400 seconds. There was one full replay per configuration. These [eight client-routed runs](figures/pd_setup/replays.csv) measure the combined change and cannot isolate the contribution of each adjustment.
 
 <a id="14-allocate-four-gpus"></a>
 

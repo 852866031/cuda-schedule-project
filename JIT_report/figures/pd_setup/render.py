@@ -618,6 +618,99 @@ def transfer():
     finish("transfer")
 
 
+def native_routing():
+    board(817,"2.3     /     UNIFORM     /     vLLM DEFAULT     /     v0.30.0",
+          "How does vLLM choose one of four GPUs?",
+          "One endpoint accepts every request. The API process that receives it scores all four replicas and sends it to one GPU.")
+    for x,label in [(32,"Benchmark client"),(332,"Inside vLLM"),(820,"Four independent replicas")]:
+        text(x,171,label,13,INK,True)
+    node(32,218,235,108,"Send one request","No GPU specified",HOST)
+    flow(274,322,272,P)
+    box(332,199,370,146,PALE[P])
+    text(517,224,"One endpoint, four API processes",13,P,True,"center")
+    for i in range(4):
+        x=351+i*85
+        box(x,247,76,40,P if i==1 else "white",4)
+        text(x+38,267,f"API {i}",11.5,"white" if i==1 else P,True,"center")
+    text(517,316,"API 1 picks the lowest score",11.5,INK,False,"center")
+    for i in range(4):
+        y=194+i*46
+        box(820,y,348,39,P if i==2 else PALE[HOST],5)
+        text(838,y+19.5,f"GPU {i}",11.5,"white" if i==2 else HOST,True)
+        text(930,y+19.5,"Prefill + decode",11.5,"white" if i==2 else HOST)
+        if i==2:text(1154,y+19.5,"Selected",11,"white",True,"right")
+    flow(710,811,305.5,P)
+    text(760,282,"Request",10.5,P,True,"center")
+    box(332,388,370,46,PALE[HOST])
+    text(517,411,"Coordinator shares engine load",11.5,HOST,True,"center")
+    for start,end in [((993,378),(993,411)),((993,411),(712,411)),((517,382),(517,352))]:
+        ax.annotate("",xy=end,xytext=start,arrowprops=dict(
+            arrowstyle="-" if start[1]==378 else "-|>",lw=1.35,color=HOST,
+            linestyle="--",mutation_scale=13,shrinkA=0,shrinkB=0))
+    text(842,394,"All four report load",10.5,HOST,False,"center")
+    text(32,389,"Solid arrow   ·   Request",11,P,True)
+    text(32,419,"Dashed line   ·   Load updates",11,HOST,True)
+    line(32,460,1168,460)
+    text(32,495,"Why GPU 2 wins this example",15,INK,True)
+    text(1168,495,"Illustrative counts and KV usage   ·   Lower score wins",11,SUB,False,"right")
+    xs=[103,255,406,579,754,920,1087]
+    for x,label in zip(xs,["Replica","Running","Waiting","API 1 in flight","KV used","KV penalty","Score ↓"]):
+        text(x,539,label,11.5,SUB,True,"center")
+    # The in-flight count belongs to the API process handling this request.
+    example=[(6,0,2,0.40),(4,1,1,0.50),(2,1,1,0.50),(2,1,0,1.00)]
+    for i,(running,waiting,local,kv) in enumerate(example):
+        penalty=waiting*6*max(0,kv-.5)
+        score=max(running+waiting,4*local)+penalty
+        y=578+i*38
+        if i==2:box(32,y-18,1136,36,PALE[P],4)
+        for x,v in zip(xs,[f"GPU {i}",running,waiting,local,f"{kv:.0%}",f"+{penalty:g}",f"{score:g}"]):
+            text(x,y,str(v),12,P if i==2 else INK,i==2 or x==xs[-1],"center")
+    line(32,720,1168,720)
+    text(32,749,"Base score",11.5,INK,True)
+    text(188,749,"Take the larger of running + waiting and 4 × this API process’s unfinished requests on the GPU.",11,SUB)
+    text(32,784,"KV penalty",11.5,INK,True)
+    text(188,784,"A queue costs extra above 50% KV usage. GPU 3 has the same queue as GPU 2 but a full KV pool adds 3 points.",11,SUB)
+    finish("native_routing")
+
+
+def uniform_routing_results():
+    board(782,"2.3     /     UNIFORM     /     BAILIAN CODER     /     30-MINUTE REPLAY",
+          "Dynamic Routing cuts the wait for token 1 at both budgets",
+          "Each row uses the same 2,866 arrivals. Compare the three policies within each step budget. Lower is better in every column.")
+    cols=[("Mean queue time","ms, incl. warm-up","front_queue_ms",450,0),
+          ("Mean TTFT","ms","ttft_mean_ms",950,0),
+          ("P99 first gap","ms, token 1 to 2","gap_p99_ms",135,1),
+          ("P99 TPOT","ms, after token 2","later_p99_ms",150,1),
+          ("Mean total time","s, send to last token","e2e_mean_ms",22,2)]
+    text(32,184,"Routing policy",12,INK,True)
+    for i,(name,unit,*_) in enumerate(cols):
+        x=239+i*189
+        text(x,172,"↓ "+name,11.5,INK,True)
+        text(x,198,unit,10.5,SUB)
+    for j,budget in enumerate((512,2048)):
+        y=221+j*224
+        box(32,y,1136,43,PALE[HOST],5)
+        text(48,y+21,f"Uniform   ·   {budget:,} tokens per scheduling step",12,INK,True)
+        layout=f"Uniform {budget}"
+        data=rows("replays",layout=layout)+rows("native_uniform",layout=layout)
+        for k,(policy,c) in enumerate([(PIN,OLD),("vLLM Default",P),(DYN,D)]):
+            r,=[row for row in data if row["routing"]==policy]
+            yy=y+76+54*k
+            text(32,yy,policy,11.5,c,True)
+            for i,(_,_,key,limit,decimals) in enumerate(cols):
+                x=239+i*189
+                value=float(r[key])/(1000 if key=="e2e_mean_ms" else 1)
+                assert 0<=value<=limit
+                box(x,yy-8,105,16,"#edf3f6",2)
+                box(x,yy-8,105*value/limit,16,c,2)
+                text(x+165,yy,f"{value:.{decimals}f}",11.5,c,True,"right")
+    line(32,671,1168,671)
+    text(32,701,"At 512 tokens, Dynamic Routing reduced mean TTFT by 16% versus vLLM Default. P99 TPOT differed by only 0.5 ms.",11.5,INK,True)
+    text(32,732,"At 2,048 tokens, vLLM Default had the shortest mean total time. Each column has its own scale starting at zero.",11,SUB)
+    text(32,760,"Engine queue means include 859 warm-up requests. Client metrics exclude warm-up and follow replies through completion.",11,SUB)
+    finish("uniform_routing_results")
+
+
 def routing():
     board(634,"2.3     /     ROUTING SETUPS",
           "When is the decode GPU chosen?",
@@ -896,6 +989,8 @@ if __name__ == "__main__":
     coverage()
     paths()
     transfer()
+    native_routing()
+    uniform_routing_results()
     routing()
     route_results()
     balance()
