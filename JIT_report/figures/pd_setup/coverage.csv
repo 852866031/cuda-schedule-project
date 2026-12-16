@@ -1,0 +1,43 @@
+transfer,layout,test,repetition,injected_tokens,extra_delay_ms,cached_positions,context_tokens_on_decode,peak_pause_ms
+Original,2P2D,E2_2048,0,8192,0,6144,2049,152.022362
+Original,1P3D,E2_2048,0,8192,0,6144,2049,152.319908
+Original,2P2D,E2_2048,1,8192,0,6144,2049,151.893735
+Original,1P3D,E2_2048,1,8192,0,8192,1,18.119454
+Original,2P2D,E2_2048,2,8192,0,6144,2049,153.738379
+Original,1P3D,E2_2048,2,8192,0,6144,2049,154.307008
+Original,1P3D,E2_check,0,8192,0,8192,1,20.538449
+Original,1P3D,E2_check,1,8192,100,8192,1,20.239234
+Original,1P3D,E2_check,2,8192,100,8192,1,18.994093
+Original,1P3D,E2_check,3,8192,0,6144,2049,150.291204
+Original,1P3D,E2_check,4,8192,0,8192,1,20.37847
+Original,1P3D,E2_check,5,8192,100,8192,1,19.76037
+Original,1P3D,E2_check,6,8192,100,8192,1,20.06793
+Original,1P3D,E2_check,7,8192,0,6144,2049,151.941776
+"Full transfer, first run",2P2D,E2_2048,0,8192,0,8192,1,19.264698
+"Full transfer, first run",1P3D,E2_2048,0,8192,0,8192,1,18.225312
+"Full transfer, first run",2P2D,E2_2048,1,8192,0,8192,1,17.873168
+"Full transfer, first run",1P3D,E2_2048,1,8192,0,8192,1,19.377589
+"Full transfer, first run",2P2D,E2_2048,2,8192,0,8192,1,19.592404
+"Full transfer, first run",1P3D,E2_2048,2,8192,0,8192,1,19.834399
+"Full transfer, first run",1P3D,E2_check,0,8192,0,8192,1,26.600361
+"Full transfer, first run",1P3D,E2_check,1,8192,100,8192,1,19.896388
+"Full transfer, first run",1P3D,E2_check,2,8192,100,8192,1,19.993067
+"Full transfer, first run",1P3D,E2_check,3,8192,0,8192,1,19.759059
+"Full transfer, first run",1P3D,E2_check,4,8192,0,8192,1,19.894123
+"Full transfer, first run",1P3D,E2_check,5,8192,100,8192,1,19.995332
+"Full transfer, first run",1P3D,E2_check,6,8192,100,8192,1,18.413305
+"Full transfer, first run",1P3D,E2_check,7,8192,0,8192,1,18.412709
+"Full transfer, repeat",2P2D,E2_2048,0,8192,0,8192,1,20.117402
+"Full transfer, repeat",1P3D,E2_2048,0,8192,0,8192,1,17.904878
+"Full transfer, repeat",2P2D,E2_2048,1,8192,0,8192,1,18.053889
+"Full transfer, repeat",1P3D,E2_2048,1,8192,0,8192,1,18.557668
+"Full transfer, repeat",2P2D,E2_2048,2,8192,0,8192,1,18.844247
+"Full transfer, repeat",1P3D,E2_2048,2,8192,0,8192,1,18.773437
+"Full transfer, repeat",1P3D,E2_check,0,8192,0,8192,1,26.549459
+"Full transfer, repeat",1P3D,E2_check,1,8192,100,8192,1,21.294832
+"Full transfer, repeat",1P3D,E2_check,2,8192,100,8192,1,23.797154
+"Full transfer, repeat",1P3D,E2_check,3,8192,0,8192,1,20.548344
+"Full transfer, repeat",1P3D,E2_check,4,8192,0,8192,1,21.435142
+"Full transfer, repeat",1P3D,E2_check,5,8192,100,8192,1,20.797372
+"Full transfer, repeat",1P3D,E2_check,6,8192,100,8192,1,20.714641
+"Full transfer, repeat",1P3D,E2_check,7,8192,0,8192,1,20.33782
