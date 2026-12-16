@@ -191,9 +191,11 @@ Read across each row. The top bars show scheduled requests per second. Dark blue
 
 #### How an earlier reply delays the next request
 
-![Request A waits for decode space and keeps its KV pages on prefill. Request B then queues for prefill, delaying its first token.](figures/pd_setup/backpressure.png)
+![A holds KV pages while waiting for decode, blocking B’s prefill. The dashed, untested alternative moves A’s KV to host RAM so B can start. A still needs free decode memory for token 2.](figures/pd_setup/backpressure.png)
 
 Waiting for decode lengthens **A’s first gap**. If A’s KV pages leave too little space for B to start prefill, the same bottleneck also increases **B’s TTFT**.
+
+**Untested alternative (dashed).** Prefill could copy A’s KV to host RAM before decode reserves space, then release the GPU pages so B can start. This could protect B’s TTFT while host capacity and copy bandwidth suffice. A still waits between tokens 1 and 2 for decode memory and the copy back to the GPU.
 
 In 2P2D, about 31 prompts on average still held pages on prefill, compared with fewer than one in 1P3D. The router holds requests outside the decode engines, so their own queues look nearly empty. In the 2P2D timeline, the prefill queue grows steadily from around minute 13 and averages about 345 requests in the last minute.
 

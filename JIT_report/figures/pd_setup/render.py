@@ -399,11 +399,11 @@ def balance():
     finish("balance")
 
 def backpressure():
-    board(804,"1.4     /     DECODE BACKPRESSURE     /     BAILIAN CODER",
+    board(1024,"1.4     /     DECODE BACKPRESSURE     /     BAILIAN CODER",
           "Why two prefill GPUs took longer to return the first token",
           "Moving from 1P3D to 2P2D leaves two GPUs to finish replies. When both run low on KV space, new prompts can stall.")
     steps=[(32,D,"A waits for decode","A already has token 1.","A waits longer for token 2."),
-           (429,P,"Prefill keeps A’s KV","The copy must finish before","prefill can release the pages."),
+           (429,P,"Prefill keeps A’s KV","Prefill holds the pages until","the copy to decode finishes."),
            (826,OLD,"B waits for prefill","B queues before prefill starts.","B waits longer for token 1.")]
     for i,(x,c,title,first,second) in enumerate(steps):
         box(x,169,342,237,PALE[c])
@@ -431,27 +431,50 @@ def backpressure():
     flow(1023,1065,260,OLD)
     box(1073,244,6,33,OLD,2)
     text(997,299,"B needs three pages",11,OLD,True,"center")
-    text(32,437,"Page counts are illustrative. A prefill GPU can have spare compute but too few free KV pages to start the next prompt.",11,SUB)
-    line(32,469,1168,469)
-    text(32,504,"Measured time on the prefill servers",15,INK,True)
-    text(1168,504,"Mean per request   ·   3,725 requests per run, including warm-up",11,SUB,False,"right")
+    # This branch buffers KV before decode has reserved space. It has no measured bars.
+    dash = (0,(5,3))
+    for start,end in [((203,406),(203,466)),((383,535),(420,535)),((780,535),(817,535))]:
+        ax.annotate("",xy=end,xytext=start,arrowprops=dict(arrowstyle="-|>",lw=1.5,
+                    linestyle=dash,color=U,mutation_scale=14,shrinkA=0,shrinkB=0))
+    text(234,437,"Alternative   ·   Offload to host RAM while waiting for decode   ·   Untested",13,U,True)
+    for x,title,caption in [
+        (32,"Copy A’s KV to host RAM","Host RAM holds A’s three pages."),
+        (429,"Release A’s pages on prefill","Four pages are now free."),
+        (826,"B can start prefill","B uses three of the free pages.")]:
+        ax.add_patch(FancyBboxPatch((x,470),342,130,boxstyle="round,pad=0,rounding_size=8",
+                                     facecolor=PALE[U],edgecolor=U,linestyle=dash,lw=1.3))
+        text(x+171,496,title,13,U,True,"center")
+        text(x+171,573,caption,11,INK,False,"center")
+    for i in range(3):
+        box(151+36*i,518,31,33,P,3)
+        text(166.5+36*i,534,"A",11,"white",True,"center")
+    for i in range(10):
+        free = i<3 or i==9
+        box(452+30*i,518,26,33,"white" if free else P,3)
+        box(849+30*i,518,26,33,OLD if i<3 else ("white" if free else P),3)
+        if i<3:text(862+30*i,534,"B",11,"white",True,"center")
+    text(600,630,"A still waits for free KV memory on a decode GPU before it can get token 2.",14,"#ba202c",True,"center")
+    text(600,662,"Page counts are illustrative. The measurements below cover only the original path without host offload.",11,SUB,False,"center")
+    line(32,689,1168,689)
+    text(32,724,"Measured time on the prefill servers",15,INK,True)
+    text(1168,724,"Mean per request   ·   3,725 requests per run, including warm-up",11,SUB,False,"right")
     runs={r["layout"]:r for r in rows("prefill_wait")}
     for x,key,title,scale,c in [
         (32,"mean_queue_to_first_schedule_s","Waiting for the first prefill step",75,OLD),
         (635,"mean_first_schedule_to_token_1_s","From the first step to token 1",.32,P)]:
-        text(x,555,title,13,c,True)
+        text(x,775,title,13,c,True)
         a,b=[float(runs[k][key]) for k in ("1P3D","2P2D")]
         for i,(layout,v) in enumerate([("1P3D",a),("2P2D",b)]):
-            y=602+i*49
+            y=822+i*49
             text(x,y,layout,12,INK,True)
             box(x+78,y-10,340,20,"#edf3f6",2)
             box(x+78,y-10,max(1.5,340*v/scale),20,c,1)
             text(x+527,y,f"{v:.3f} s",13,c,True,"right")
         delta = f"{b-a:.0f} s" if b-a>1 else f"{(b-a)*1000:.0f} ms"
-        text(x,702,f"+{delta} in 2P2D",16,c,True)
-    line(600,545,600,720)
-    line(32,738,1168,738)
-    text(32,771,"Compare bar lengths within each panel. The scales differ. Almost all of the additional wait came before prefill started.",11,SUB)
+        text(x,922,f"+{delta} in 2P2D",16,c,True)
+    line(600,765,600,940)
+    line(32,958,1168,958)
+    text(32,991,"Compare bar lengths within each panel. The scales differ. Almost all of the additional wait came before prefill started.",11,SUB)
     finish("backpressure")
 
 
