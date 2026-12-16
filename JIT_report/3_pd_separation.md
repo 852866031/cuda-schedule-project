@@ -1,8 +1,8 @@
 # 3. When should we disaggregate prefill and decode?
 
-![Table of contents. Motivation and demonstration of why we disaggregate, choosing a PD setup, then full workload replay and measurement.](figures/pd_setup/contents.png)
+![Table of contents. Motivation and demonstration of why we disaggregate, choosing a PD setup, full workload replay and measurement, then workload comparisons.](figures/pd_setup/contents.png)
 
-[1. Motivation](#part-1-motivation) · [Demonstration](#why-disaggregate-prefill-and-decode) · [The 93.8 ms first gap](#why-did-token-2-take-another-938-ms) · [2. PD setup](#part-2-find-the-optimal-config) · [3. Full workload replay](#part-3-full-workload-replay-and-measurement)
+[1. Motivation](#part-1-motivation) · [Demonstration](#why-disaggregate-prefill-and-decode) · [The 93.8 ms first gap](#why-did-token-2-take-another-938-ms) · [2. PD setup](#part-2-find-the-optimal-config) · [3. Full workload replay](#part-3-full-workload-replay-and-measurement) · [4. Workload comparisons](#part-4-when-does-each-layout-work-best)
 
 <a id="motivation"></a>
 
@@ -335,20 +335,109 @@ GPU busy time measures the fraction of time with a kernel active. Active KV is t
 
 ## Part 3. Full workload replay and measurement
 
-**Does a dedicated prefill GPU still help after Uniform has reduced its interruptions?** On the [30-minute Bailian Coder replay](figures/pd_setup/replays.csv), both configurations used Dynamic Routing for the same 2,866 arrivals.
+**What did a dedicated prefill GPU buy us on Bailian Coder?** The longest streaming pauses became shorter. P99 TPOT fell by **36%** at nearly the same output rate. Users saw the first token sooner, but waited longer for the second token and for the reply to finish.
+
+We replayed minutes 52–82 once per layout after ten minutes of warm-up. Both runs used Dynamic Routing and the same 2,866 scheduled arrivals. The [two setups](#25-configurations-for-the-main-comparison) differ in both GPU assignment and step budget.
 
 | Client measurement | Uniform 512 | Disaggregate 1P3D |
 |---|---:|---:|
-| Median TTFT | 321.6 ms | 248.6 ms |
-| Median first gap | 15.7 ms | 137.8 ms |
-| Median time to second token | 339.1 ms | 395.4 ms |
-| P90 TPOT | 27.3 ms | 29.8 ms |
-| P99 TPOT | 72.4 ms | 46.4 ms |
-| Avg TPOT per reply | 22.41 ms | 24.75 ms |
+| Median TTFT | 321.6 ms | **248.6 ms** |
+| Median first gap | **15.7 ms** | 137.8 ms |
+| Median time to second token | **339.1 ms** | 395.4 ms |
+| P90 TPOT | **27.3 ms** | 29.8 ms |
+| P99 TPOT | 72.4 ms | **46.4 ms** |
+| Avg TPOT per reply | **22.41 ms** | 24.75 ms |
+| Median time to last token | **10.74 s** | 11.25 s |
 | Output tokens per second | 1,277 | 1,274 |
+| Time to finish outstanding work after minute 30 | 165 s | 183 s |
 
-**1P3D reduced P99 TPOT by 36%**, while P90 and Avg TPOT rose. The first token arrived sooner, but the larger first gap pushed the median time to token 2 up by 56 ms. Each configuration ran once at this offered load.
+### 3.1 The same 30 minutes, side by side
+
+Start with **Median first gap** and **P99 TPOT** near the bottom. In every one of the 90 windows, 1P3D had a longer first gap and a shorter P99 pause later in the stream. These windows describe the same two runs.
+
+![The scheduled workload, per-GPU active KV and busy time, prefill queues, client latency and output for Uniform 512 and Disaggregate 1P3D.](figures/pd_replay/main.png)
+
+[Enlarge Uniform 512](figures/pd_replay/uniform.png) · [Enlarge Disaggregate 1P3D](figures/pd_replay/disaggregate.png) · [20-second measurements](figures/pd_replay/replay.csv)
+
+**Where the work went.** All four Uniform GPUs reported 99% busy time. In 1P3D, GPU 0 handled prefill and averaged 40% busy with 0.94 GiB of active KV. GPUs 1–3 stayed at 99% busy and averaged 9.1–10.4 GiB of active KV each. As those GPUs filled up, the fixed split left spare compute on GPU 0 that ongoing replies could not use.
+
+<details>
+<summary>How to read the clocks, memory and throughput</summary>
+
+- The top bars count scheduled arrivals. Dark blue marks reuse of at least 256 previously seen prefix tokens. The workloads match, but the caches evolve independently.
+- Active KV measures the occupied portion of each GPU’s cache pool. Total GPU memory stayed near 37.5–37.7 GiB. The CSV includes total memory, running requests and queues for each GPU. Busy time measures time with an active kernel. It does not measure the fraction of compute capacity used.
+- TTFT starts at actual send. Requests can send late while waiting for a parent. We group TTFT, first gap and Avg TPOT by scheduled arrival and include late completions. We measure time to token 2 directly for each continuing reply before taking the median.
+- P90 and P99 use gaps after token 2. The timeline bins gaps by when they end. The table includes all gaps from measured replies through completion. Output rate counts tokens delivered during the 30 minutes, including warm-up requests still running. It measures delivered throughput at this load.
+- Both runs finished without errors or preemptions. All 2,848 handoffs in 1P3D transferred the complete prompt KV. The other 18 requests ended at token 1.
+
+</details>
+
+### 3.2 Why do P90 and P99 point in different directions?
+
+![Grouped bars show Uniform has shorter gaps through P90, while 1P3D has shorter gaps at P95 and above.](figures/pd_replay/tails.png)
+
+**Uniform usually advanced faster.** Half its gaps were at most 20.4 ms, compared with 22.8 ms on 1P3D. But between P90 and P99, Uniform rose from 27.3 to 72.4 ms. The [same percentiles](figures/pd_replay/quantiles.csv) on 1P3D rose from 29.8 to 46.4 ms. That pattern fits the [interruption experiment](#one-new-prompt-can-interrupt-eight-replies) where a large new prompt delayed other replies on the same GPU.
+
+**Why Avg TPOT rose by 2.34 ms.** The first gap contributes its duration divided by the number of gaps in that reply. Across replies this contribution rose from 0.14 to 1.48 ms per token. That accounts for about **1.34 ms** of the difference. The remaining **1.00 ms** came from the later gaps.
+
+### 3.3 When does the handoff become expensive?
+
+The [single-prompt example](#why-did-token-2-take-another-938-ms) showed the cost of scheduling a handoff. In a sustained replay, the router sometimes had to wait for space **before it could even submit the transfer**.
+
+![Forty of 45 requests that waited for decode capacity arrived in the final four minutes. First gaps and router waits rose together, while NVLink copies stayed below 13 ms.](figures/pd_replay/handoffs.png)
+
+Of [2,848 handoffs](figures/pd_replay/handoff_times.csv), 2,803 found space immediately. Their median first gap was **137 ms**. For the 45 that had to wait, the median first gap reached **1.29 s**. The median router wait was **1.10 s** and the median NVLink copy took **6.35 ms** in that group. Faster copying alone would leave the capacity wait in place.
+
+## Part 4. When does each layout work best?
+
+We kept both setups fixed. First we controlled prompt length, reply length and arrival timing with synthetic inputs. Then we changed the replay window and arrival rate on the public trace.
+
+### 4.1 Synthetic workloads
+
+The most useful comparison is the last two rows. The requests have identical prompts, outputs and order. In one run they arrive evenly. In the other, all 15 requests in each ten-second interval arrive within its first second.
+
+![Latency for long prompts, long replies and the same mixed requests arriving evenly or in bursts. The first-token advantage reverses under bursts.](figures/pd_replay/synthetic.png)
+
+**Even arrivals favored 1P3D for the mixed workload.** Median TTFT fell from 484 to 351 ms and replies finished 0.39 s sooner at the median. **Bursts favored Uniform for startup and completion.** The single prefill GPU had up to 12 requests waiting, compared with at most three per Uniform GPU. Median TTFT reached 2.33 s on 1P3D versus 0.82 s on Uniform. Yet 1P3D still kept P99 TPOT near 30 ms.
+
+With long prompts and short replies, 1P3D improved all four measures shown. With short prompts and long replies, it saved just 1.6 ms at P99 while Uniform delivered token 2 about 22 ms sooner. Those two cases change both input and output length, so they cannot isolate either effect alone.
+
+### 4.2 Public trace windows and arrival rates
+
+We replayed two five-minute windows with similar average input demand, around 8,000 tokens/s. Then we took one fixed set of 472 requests and scaled the time between scheduled arrivals. At 1.5× the same five minutes of requests arrive in 200 seconds.
+
+![Bailian Coder at two natural windows and three arrival rates. 1P3D reduces P99 TPOT throughout. Uniform reaches token 2 sooner in every pair.](figures/pd_replay/public.png)
+
+**The two natural windows gave similar results.** 1P3D lowered P99 TPOT by about 30 ms in both, while Uniform delivered token 2 sooner. These two windows provide little evidence that natural variation in burstiness changed the size of that benefit.
+
+**At 1.5× the first-token advantage also disappeared.** Median TTFT was 535 ms on 1P3D and 394 ms on Uniform. We repeated this pair in reverse launch order and saw the same direction.
+
+### 4.3 Why the first gap jumps at 1.5×
+
+![The P99 first gap for 1P3D jumps from 171 ms at 1× to 26.2 seconds at 1.5×. The repeated run shows the same jump in the wait for decode capacity.](figures/pd_replay/capacity.png)
+
+At 0.5× and 1× every handoff found room immediately. At 1.5×, **98 of 471 handoffs** waited for decode capacity, then **91** in the repeat. P99 router wait reached 26.0 s and 23.7 s, while P99 NVLink copy stayed near 9 ms. Both layouts delivered fewer than the requested 1,909 output tokens/s during the window.
+
+<details>
+<summary>Workload controls and measurement limits</summary>
+
+Each synthetic run used 60 warm-up requests in 40 seconds and 270 measured arrivals in 180 seconds. Sessions were independent with no repeated initial blocks. Even arrivals were two-thirds of a second apart. One Uniform launch stopped during warm-up and restarted before measurement.
+
+Public runs retained one in four root sessions and respected parent dependencies. The two natural windows used two minutes of warm-up. The rate sweep scaled both warm-up and measurement time. Except for the 1.5× repeat, each pair ran once. The 1× pair reused the original five-minute replay.
+
+The first 1.5× 1P3D run had bundled token events in two replies, leaving 16 individual gaps unobserved. We did not interpolate. Excluding those two requests from both runs gave P99 TPOT of 84.1 ms for Uniform and 45.9 ms for 1P3D. The repeat had no bundled events.
+
+</details>
+
+### What we would choose on these four GPUs
+
+- **Disaggregate 1P3D** when long prompts arrive steadily and avoiding large pauses during generation matters most. Check that the decode pool can admit incoming requests.
+- **Uniform 512** when prompt bursts, long generations or high arrival rates make early token delivery and completion time more important. It lets every GPU help with either stage.
+
+The open question is whether idle prefill capacity can help decode during overload while preserving the reduction in long pauses. These experiments show where that might help. They do not test a dynamic GPU split.
 
 ---
 
-The [figure directory](figures/pd_setup/) contains the measured summaries and the [CPU plotting script](figures/pd_setup/render.py). Run it with Python, NumPy and Matplotlib to redraw the figures from the included CSVs.
+[Results from all 22 runs in Parts 3–4](figures/pd_replay/runs.csv) · [Main replay data](figures/pd_replay/replay.csv) · [Workload extraction](figures/pd_replay/extract.py)
+
+To redraw the figures on CPU, run the [Parts 1–2 plotting script](figures/pd_setup/render.py) and the [Parts 3–4 plotting script](figures/pd_replay/plots.py) with Python, NumPy and Matplotlib. Both use the included CSVs. Rebuilding the CSVs also requires the original experiment logs.

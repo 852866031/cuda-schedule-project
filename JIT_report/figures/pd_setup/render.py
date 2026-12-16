@@ -66,16 +66,18 @@ def finish(name):
     plt.close(fig)
 
 def contents():
-    board(479,"TABLE OF CONTENTS     /     QWEN3-8B     /     FOUR A100 GPUs",
+    board(586,"TABLE OF CONTENTS     /     QWEN3-8B     /     FOUR A100 GPUs",
           "When does disaggregation help the user?",
-          "Start with nine requests on one node, choose a setup, then compare the two designs on a public trace.")
+          "Start with nine requests, choose a setup, replay a real workload and test how the answer changes with demand.")
     sections=[
         (P,"Motivation","Demonstration   ·   Why disaggregate prefill and decode?",
          "Eight replies, one new prompt and the wait between tokens 1 and 2."),
         (D,"Choose the best PD setup","How do we keep decode running during a handoff?",
          "Complete KV transfers, NVLink, routing and the split of four GPUs."),
         (U,"Full workload replay\nand measurement","How do Uniform 512 and Disaggregate 1P3D compare?",
-         "30 minutes of Bailian Coder   ·   Startup, streaming pauses and throughput.")]
+         "30 minutes of Bailian Coder   ·   Startup, streaming pauses and throughput."),
+        (OLD,"When does each\nlayout work best?","What changes with prompt length, bursts and arrival rate?",
+         "Synthetic workloads and public trace windows   ·   The same two setups.")]
     for i,(c,title,question,detail) in enumerate(sections):
         y=155+107*i
         box(32,y,1136,93,PALE[c])

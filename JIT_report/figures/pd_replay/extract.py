@@ -1,0 +1,154 @@
+"""Optional CPU-only rebuild from the original dynamic-routing logs in this checkout."""
+from pathlib import Path
+import csv
+import json
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+RUNS = ROOT / "pd_comparison/dynamic/runs"
+TRACE = ROOT / "pd_jit/traces/bailian_coder_q4_30min.jsonl"
+STEP = 20
+ARMS = {"A512": "Uniform 512", "B": "Disaggregate 1P3D"}
+CASES = ["main", "prompt", "generation", "even", "burst", "window45", "window84",
+         "half", "reference", "fast", "fast_repeat"]
+
+
+def read(path):
+    with path.open() as f:
+        return list(csv.DictReader(f))
+
+
+def write(name, data):
+    with (HERE / (name + ".csv")).open("w") as f:
+        writer = csv.DictWriter(f, fieldnames=data[0], lineterminator="\n")
+        writer.writeheader()
+        for row in data:
+            writer.writerow({k: round(v, 6) if isinstance(v, float) else v for k, v in row.items()})
+
+
+def values(rows, key):
+    return np.array([float(r[key]) for r in rows if r[key] != ""])
+
+
+def seen_prefix():
+    seen, earlier = set(), set()
+    with TRACE.open() as f:
+        for r in sorted(map(json.loads, f), key=lambda r: r["timestamp"]):
+            if -600 <= r["timestamp"] < 1800:
+                if r["input_length"] >= 256 and all(i in seen for i in r["hash_ids"][:16]):
+                    earlier.add(str(r["chat_id"]))
+                seen.update(r["hash_ids"])
+    return earlier
+
+
+def summary(path, case, arm, req, meta, stats):
+    assert len(req) == meta["measured"] == stats["n"]
+    assert stats["errors"] == stats["all_preemptions"] == 0
+    assert all(not g["missing_busy"] for g in stats["gpus"])
+    duration = meta["duration"]
+    result = dict(case=case, layout=ARMS[arm], run=path.name, warmup_s=meta["warm"],
+                  duration_s=duration, arrivals=len(req), input_s=values(req,"nin").sum()/duration,
+                  demand_s=values(req,"nout").sum()/duration, output_s=stats["output_tokens"]/duration,
+                  drain_s=stats["drain"], unobserved=stats["unobserved"])
+    for key, data in [("ttft", values(req,"ttft")), ("first_gap", values(req,"gap")),
+                      ("avg_tpot", values(req,"tpot")), ("e2e", (values(req,"final_s")-values(req,"send_s"))*1000),
+                      ("token2", np.array([float(r["ttft"])+float(r["gap"]) for r in req if r["gap"]]))]:
+        result[key+"_mean_ms"] = data.mean()
+        for pct in (50,90,99):
+            result[f"{key}_p{pct}_ms"] = np.percentile(data,pct)
+    for pct in (50,90,99):
+        result[f"tpot_p{pct}_ms"] = stats["later_itl"][f"p{pct}"]
+    result["first_gap_contribution_ms"] = np.mean(
+        [float(r["gap"])/(int(r["nout"])-1) for r in req if r["gap"]])
+    for g in stats["gpus"]:
+        for field in ("busy","kv_mean","kv_max","waiting_max"):
+            result[f"gpu{g['gpu']}_{field}"] = g[field]
+    result["handoffs"] = stats["checks"]["measured_transfers"]
+    result["capacity_waits"] = stats.get("capacity_wait","")
+    for k in ("shared_ms","submit_ms","service_ms","copy_ms","detect_ms","schedule_ms","forward_ms"):
+        result[k+"_p99"] = stats.get("transfer",{}).get(k,{}).get("p99","")
+    if arm=="B":
+        assert result["handoffs"] == len(values(req,"gap"))
+        assert all(r["nout"]=="1" or r["nin"]==r["d_cached"] for r in req)
+        transfers=[r for r in read(path/"strict_handoffs.csv") if r["measured"]=="True"]
+        assert sum(r["capacity_wait"]=="True" for r in transfers)==result["capacity_waits"]
+    for flag in ["True","False"]:
+        group=[r for r in transfers if r["capacity_wait"]==flag] if arm=="B" else []
+        name="waited" if flag=="True" else "no_wait"
+        for key in ("gap_ms","shared_ms","copy_ms"):
+            result[f"{name}_median_{key}"]=np.median(values(group,key)) if group else ""
+    return result
+
+
+def main_series(path, arm, req, meta, stats, earlier):
+    seconds = read(path/"seconds.csv")
+    assert [(int(r["gpu"]),int(r["second"])) for r in seconds] == [(g,s) for g in range(4) for s in range(1800)]
+    sec = {k:values(seconds,k).reshape(4,90,STEP).mean(axis=2)
+           for k in ("busy_pct","kv_gib","nvml_gib","waiting","running")}
+    out = np.zeros(90)
+    events = []
+    with (path/"requests.jsonl").open() as f:
+        for r in map(json.loads,f):
+            ts = np.array(r["first"]["times"]+r.get("decode",{}).get("times",[]))-meta["t0"]
+            assert len(ts)==r["output_length"]
+            out += np.bincount((ts[(ts>=0)&(ts<1800)]//STEP).astype(int),minlength=90)
+            if r["measured"] and len(ts)>2:
+                events.append((ts[2:],1000*np.diff(ts[1:])))
+    ends,gaps = map(np.concatenate,zip(*events))
+    assert out.sum()==stats["output_tokens"]
+    pct = [50,75,90,95,96,97,98,99,99.5,99.9]
+    quantiles = []
+    for q,v in zip(pct,np.percentile(gaps,pct)):
+        if q in (50,90,99):
+            assert abs(v-stats["later_itl"][f"p{q}"])<.001
+        quantiles.append(dict(layout=ARMS[arm],observed_gaps=len(gaps),percentile=q,tpot_ms=v))
+    shared=read(path/"backpressure.csv") if arm=="B" else []
+    if arm=="B":
+        times={r["id"]:float(r["trace_s"]) for r in req}
+        points=[dict(trace_s=times[r["id"]], capacity_wait=int(r["capacity_wait"]=="True"),
+                     router_ms=float(r["shared_ms"]),copy_ms=float(r["copy_ms"]),gap_ms=float(r["gap_ms"]))
+                for r in read(path/"strict_handoffs.csv") if r["measured"]=="True"]
+        assert len(points)==2848
+        write("handoff_times", sorted(points,key=lambda p:p["trace_s"]))
+    bins=[]
+    for i in range(90):
+        a=i*STEP
+        cohort=[r for r in req if a<=float(r["trace_s"])<a+STEP]
+        observed=gaps[(ends>=a)&(ends<a+STEP)]
+        reused=sum(r["id"] in earlier and int(r["first_cached"])>=256 for r in cohort)
+        row=dict(layout=ARMS[arm],start_s=a,requests=len(cohort),reused=reused,
+                 input_s=values(cohort,"nin").sum()/STEP,demand_s=values(cohort,"nout").sum()/STEP,
+                 output_s=out[i]/STEP,ttft_ms=np.median(values(cohort,"ttft")),
+                 first_gap_ms=np.median(values(cohort,"gap")),avg_tpot_ms=values(cohort,"tpot").mean(),
+                 gap_count=len(observed),p90_tpot_ms=np.percentile(observed,90),p99_tpot_ms=np.percentile(observed,99),
+                 decode_waiting=values(shared[a:a+STEP],"shared").mean() if shared else "",
+                 held=values(shared[a:a+STEP],"held0").mean() if shared else "")
+        for g in range(4):
+            for k,data in sec.items():
+                row[f"gpu{g}_{k}"]=data[g,i]
+        bins.append(row)
+    return bins,quantiles
+
+
+if __name__=="__main__":
+    earlier=seen_prefix()
+    totals,series,quantiles=[],[],[]
+    for case in CASES:
+        fingerprints=[]
+        for arm in ARMS:
+            run={"main":arm,"reference":"E1_"+arm}.get(case,f"case_{case}_{arm}")
+            path=RUNS/run
+            req=read(path/"cohort.csv")
+            meta=json.loads((path/"origin.json").read_text())
+            stats=json.loads((path/"summary.json").read_text())
+            fingerprints.append((meta["sha256"],sorted((r["id"],r["trace_s"],r["nin"],r["nout"]) for r in req)))
+            totals.append(summary(path,case,arm,req,meta,stats))
+            if case=="main":
+                bins,qs=main_series(path,arm,req,meta,stats,earlier)
+                series.extend(bins)
+                quantiles.extend(qs)
+        assert fingerprints[0]==fingerprints[1],case
+    write("runs",totals)
+    write("replay",series)
+    write("quantiles",quantiles)
